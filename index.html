@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light">
+<title>Chequeo de precios</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+
+<main id="acceso" class="acceso">
+  <form id="form-acceso" class="etiqueta-acceso" autocomplete="off">
+    <div class="ea-cara">
+      <p class="ea-marca">Promotoría Zorro</p>
+      <h1>Chequeo de precios</h1>
+      <p class="ea-texto">Precios, visitas y faltantes que los promotores reportan por WhatsApp, comparados con la guía.</p>
+    </div>
+    <div class="ea-pie">
+      <label for="clave">Clave de acceso</label>
+      <div class="ea-fila">
+        <input id="clave" name="clave" type="password" autocomplete="current-password" spellcheck="false" required>
+        <button type="submit" id="entrar">Entrar</button>
+      </div>
+      <label class="ea-check"><input type="checkbox" id="recordar"> Recordar la clave en este dispositivo</label>
+      <p id="acceso-msg" class="ea-msg" role="alert"></p>
+      <p id="acceso-fecha" class="ea-fecha"></p>
+    </div>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="barra">
+    <a class="barra-marca" href="#precios">Chequeo de precios</a>
+    <nav id="nav" class="barra-nav" aria-label="Secciones"></nav>
+    <div id="semana" class="barra-semana"></div>
+    <button type="button" class="barra-salir" data-accion="salir">Salir</button>
+  </header>
+  <main id="vista" class="vista" tabindex="-1"></main>
+  <footer id="pie" class="pie"></footer>
+</div>
+
+<noscript><p style="padding:2rem">Esta página necesita JavaScript para abrir los datos.</p></noscript>
+<script src="js/cifrado.js"></script>
+<script src="js/calculo.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

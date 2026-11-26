@@ -1,0 +1,8 @@
+# Nada de esta carpeta se sube: clave, chats de WhatsApp y copias sin cifrar.
+privado/
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
+.claude/settings.local.json
