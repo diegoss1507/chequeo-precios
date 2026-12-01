@@ -582,7 +582,7 @@
     if (!edit) {
       barra = `<div class="rt-barra"><button type="button" class="boton grande" data-accion="rt-editar">Editar rutero</button>
         <span class="nota">${gh ? `Esta página puede guardar en GitHub (${esc(gh.repo)}). <button type="button" class="enlace" data-accion="gh-quitar">Quitar la llave de este dispositivo</button>`
-          : 'Para guardar desde aquí hace falta conectar la página con GitHub; se hace una vez al guardar.'}</span></div>`;
+          : 'Para guardar desde aquí, conecta una vez la página con GitHub. <button type="button" class="enlace" data-accion="gh-conectar">Conectar con GitHub</button>'}</span></div>`;
     } else if (R.descartar) {
       barra = `<div class="rt-barra fija" role="alert"><b>¿Descartar los cambios del rutero?</b><span class="rt-esp"></span>
         <button type="button" class="b-claro" data-accion="rt-seguir">Seguir editando</button><button type="button" class="boton" data-accion="rt-descartar">Sí, descartar</button></div>`;
@@ -754,7 +754,8 @@
     try {
       await GH.probar(repo, token);
       GH.guardar({ repo, token });
-      if (estado.rut) abrirGuardar(); else { dlg().close(); pintar(false); }
+      if (estado.rut) abrirGuardar();
+      else { estado.aviso = 'Llave guardada en este dispositivo. Ya puedes guardar el rutero desde aquí.'; dlg().close(); pintar(false); }
     } catch (e) {
       est.textContent = ERRORES[e.message] || 'No se pudo probar la llave.';
       botones.forEach(b => { b.disabled = false; });
