@@ -27,6 +27,36 @@ const Cifrado = (() => {
     return JSON.parse(await new Response(flujo).text());
   }
 
+  // Vuelve a cifrar la base con las mismas llaves (misma sal) y un IV nuevo. Devuelve el sobre y el
+  // texto completo de datos/base.js, igual al que escribe herramientas/base.ps1.
+  async function cerrar(db, sobreAnterior, llaves) {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const ahora = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    db.actualizado = ahora;
+    const json = new TextEncoder().encode(JSON.stringify(db));
+    const gz = new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+    const iv = crypto.getRandomValues(new Uint8Array(16));
+    const kAes = await crypto.subtle.importKey('raw', llaves.slice(0, 32), 'AES-CBC', false, ['encrypt']);
+    const datos = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv }, kAes, gz));
+    const firmado = new Uint8Array(iv.length + datos.length);
+    firmado.set(iv);
+    firmado.set(datos, iv.length);
+    const kMac = await crypto.subtle.importKey('raw', llaves.slice(32, 64), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', kMac, firmado));
+    const b64 = b => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+    const sobre = { v: 1, kdf: 'PBKDF2-SHA256', cifrado: 'AES-256-CBC+HMAC-SHA256', compresion: 'gzip', iter: sobreAnterior.iter, sal: sobreAnterior.sal, iv: b64(iv), mac: b64(mac), actualizado: ahora, datos: b64(datos) };
+    const texto = '// Base de datos cifrada del chequeo de precios. La escribe herramientas/base.ps1 o la propia pagina; no se edita a mano.\n' +
+      'window.BASE_CIFRADA = ' + JSON.stringify(sobre) + ';\n';
+    return { sobre, texto };
+  }
+
+  // Saca el sobre del texto de datos/base.js.
+  function sobreDe(texto) {
+    const m = /window\.BASE_CIFRADA\s*=\s*(\{[\s\S]*\})\s*;/.exec(texto);
+    if (!m) throw new Error('FORMATO');
+    return JSON.parse(m[1]);
+  }
+
   // Las llaves ya derivadas se guardan (no la clave) para no pedirla en cada visita.
   const NOMBRE = 'chequeo.llaves';
   function recordar(sobre, llaves, siempre) {
@@ -46,5 +76,5 @@ const Cifrado = (() => {
     try { sessionStorage.removeItem(NOMBRE); localStorage.removeItem(NOMBRE); } catch (e) { /* sin almacenamiento */ }
   }
 
-  return { derivar, abrir, recordar, recordadas, olvidar };
+  return { derivar, abrir, cerrar, sobreDe, recordar, recordadas, olvidar };
 })();

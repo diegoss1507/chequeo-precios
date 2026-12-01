@@ -18,6 +18,23 @@ WhatsApp; la hoja ya no se alimenta. Este repositorio es público: **ningún dat
 
 No hay Python ni Node en esta computadora: todo corre con Windows PowerShell 5.1 y el navegador.
 
+## El rutero se edita en la página
+
+La sección «Rutero» de la página deja editarlo a mano (días de visita, tiendas, promotores). Al guardar:
+
+- **Cambio de ruta**: aplica desde una fecha. El rutero anterior pasa a `ruteroHistorial` con su último día
+  (`hasta`) y el cumplimiento de cada día se calcula con el rutero que estaba vigente (`rutasEn` en `js/calculo.js`).
+- **Corrección**: reemplaza el rutero vigente sin guardar historial.
+
+La página guarda de dos formas: directo en GitHub (con una llave fine-grained que el usuario crea y pega él
+mismo; vive solo en su navegador) o descargando un `base.js` ya cifrado. Consecuencias para este repositorio:
+
+- `datos/base.js` puede cambiar en GitHub sin pasar por aquí. `cargar`, `abrir` y `clave` hacen `git pull`
+  antes de tocar la base real. No dejar pasar tiempo entre `abrir` y `guardar`.
+- Si el usuario entrega un `base.js` descargado de la página: revisarlo con
+  `base.ps1 estado -Base <ese archivo>`, copiarlo a `datos/base.js` y publicar.
+- Nunca pedir ni escribir la llave de GitHub del usuario; la pone él en la página.
+
 ## Corregir datos a mano (guía, rutero, remitentes, una captura)
 
 `base.ps1 abrir` deja `privado/base.json` legible; se edita y `base.ps1 guardar` lo cifra de vuelta.
@@ -25,6 +42,7 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
 
 - `guia`: código, razón social, familia, producto, unidad, mínimo, máximo, nota.
 - `rutero`: siglas, tienda, equipo, promotor, días (`L MA MI J V S D` separados por espacio). Sin promotor = tienda sin ruta.
+- `ruteroHistorial`: lista de `{ "hasta": "AAAA-MM-DD", "filas": [...] }` con los ruteros anteriores.
 - `precios`: fecha, hora, siglas, promotor, código, menudeo, mayoreo, texto original, nota de la carga.
 - `visitas`: fecha, siglas, promotor, entrada, salida, fotos antes, fotos después, precios capturados, precios OK, agotados, sin etiqueta, nota.
 - `faltantes`: fecha, hora, siglas, promotor, tipo (`AGOTADO`, `SIN ETIQUETA`, `REPORTE`), código, texto original, análisis, categoría.

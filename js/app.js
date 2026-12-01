@@ -95,8 +95,11 @@
     db: null, B: null, S: null, lunes: null, vista: 'precios',
     f: { tienda: null, sentido: 'todos', razon: 'TODAS', estadoProd: 'todos', q: '', tipoFal: 'todos', tabla: 'precios', qBase: '', limite: 200 },
     abiertos: new Set(),
+    rut: null,      // copia del rutero mientras se edita: { filas, vacios, descartar }
+    aviso: '',      // mensaje que se muestra una vez arriba del rutero
+    llaves: null, sobre: null,
   };
-  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['base', 'Base de datos']];
+  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['rutero', 'Rutero'], ['base', 'Base de datos']];
 
   function contexto() {
     const S = estado.S;
@@ -479,8 +482,327 @@
     </div>`;
   }
 
+  // ------------------------------------------------------------ Rutero
+  // Se ve y se edita a mano. Al editar se trabaja sobre una copia (estado.rut); nada cambia hasta guardar.
+  const DIAS = ['L', 'MA', 'MI', 'J', 'V', 'S', 'D'];
+  const DIA_ROT = ['L', 'Ma', 'Mi', 'J', 'V', 'S', 'D'];
+  const DIA_NOMBRE = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+  const mayus = s => String(s || '').normalize('NFD').replace(/\p{Mn}/gu, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const diasDe = s => new Set(String(s || '').split(/\s+/).filter(Boolean));
+  const diasTexto = set => DIAS.filter(d => set.has(d)).join(' ');
+  const hayCambios = () => !!estado.rut && JSON.stringify(estado.rut.filas) !== JSON.stringify(estado.db.rutero);
+  const fechaLarga = s => fecha(s, F({ day: 'numeric', month: 'long', year: 'numeric' }));
+
+  function vRutero() {
+    const R = estado.rut, edit = !!R;
+    const filas = edit ? R.filas : estado.db.rutero;
+    const grupos = new Map(), conRuta = new Set(), sinRuta = [];
+    filas.forEach((r, i) => {
+      if (!r[3]) return;
+      if (!grupos.has(r[3])) grupos.set(r[3], { promotor: r[3], equipo: r[2] || '', filas: [] });
+      grupos.get(r[3]).filas.push({ i, r });
+      conRuta.add(r[0]);
+    });
+    filas.forEach((r, i) => { if (!r[3] && !conRuta.has(r[0])) sinRuta.push({ i, r }); });
+    if (edit) for (const v of R.vacios) if (!grupos.has(v.promotor)) grupos.set(v.promotor, { promotor: v.promotor, equipo: v.equipo, filas: [] });
+    const lista = [...grupos.values()].sort((a, b) => a.equipo.localeCompare(b.equipo) || a.promotor.localeCompare(b.promotor));
+    const cuenta = g => g.filas.reduce((m, x) => m + diasDe(x.r[4]).size, 0);
+    const rutas = lista.reduce((n, g) => n + g.filas.length, 0), visitas = lista.reduce((n, g) => n + cuenta(g), 0);
+
+    const bloque = g => {
+      const cuerpo = g.filas.map(({ i, r }) => {
+        const d = diasDe(r[4]);
+        const celdas = DIAS.map((c, k) => (edit
+          ? `<td class="d"><button type="button" class="dia" data-accion="rt-dia" data-i="${i}" data-d="${c}" aria-pressed="${d.has(c)}" aria-label="${DIA_NOMBRE[k]}, ${esc(r[0])}"></button></td>`
+          : `<td class="d"><span class="dia ${d.has(c) ? 'on' : ''}"${d.has(c) ? ` title="${DIA_NOMBRE[k]}"` : ''}></span></td>`)).join('');
+        return `<tr><td class="rt-tienda">${siglas(r[0])} ${edit
+          ? `<input class="rt-nombre" data-i="${i}" value="${esc(r[1])}" aria-label="Nombre de la tienda ${esc(r[0])}" placeholder="Nombre de la tienda">`
+          : esc(r[1] || 'Sin nombre')}</td>${celdas}<td class="n rt-n">${d.size || (edit ? '0' : '')}</td>${edit
+          ? `<td class="n"><button type="button" class="enlace" data-accion="rt-quitar" data-i="${i}" aria-label="Quitar ${esc(r[0])} de esta ruta">Quitar</button></td>` : ''}</tr>`;
+      }).join('');
+      const alta = edit ? `<form class="rt-form" data-form="rt-tienda" data-promotor="${esc(g.promotor)}" data-equipo="${esc(g.equipo)}">
+          <input name="siglas" maxlength="3" size="4" placeholder="Siglas" list="rt-siglas" aria-label="Siglas de la tienda" autocomplete="off" required>
+          <input name="tienda" placeholder="Nombre de la tienda" aria-label="Nombre de la tienda" autocomplete="off">
+          <button type="submit" class="boton">Agregar tienda</button><output></output>
+        </form>
+        <details class="rt-mas"><summary>Cambiar el promotor de esta ruta</summary>
+          <form class="rt-form" data-form="rt-renombrar" data-promotor="${esc(g.promotor)}">
+            <input name="nombre" value="${esc(g.promotor)}" aria-label="Nombre completo del promotor" autocomplete="off" required>
+            <button type="submit" class="boton">Cambiar</button><output></output>
+          </form>
+          <p class="nota">Úsalo cuando otra persona toma la ruta completa. Las capturas anteriores siguen a nombre de quien las hizo.</p>
+        </details>` : '';
+      return `<section class="panel rt">
+        <header class="rt-cab"><h3>${nombre(g.promotor)}</h3><span>${plural(g.filas.length, 'tienda', 'tiendas')}, ${plural(cuenta(g), 'visita', 'visitas')} por semana</span></header>
+        ${g.filas.length ? `<div class="tabla-caja"><table class="t-rutero">
+          <thead><tr><th>Tienda</th>${DIA_ROT.map((x, k) => `<th class="d"><abbr title="${DIA_NOMBRE[k]}">${x}</abbr></th>`).join('')}<th class="n">Visitas</th>${edit ? '<th></th>' : ''}</tr></thead>
+          <tbody>${cuerpo}</tbody></table></div>` : vacio('Todavía no tiene tiendas. Agrega la primera aquí abajo.')}
+        ${alta}
+      </section>`;
+    };
+
+    const equipos = [...new Set(lista.map(g => g.equipo))];
+    const cuerpo = equipos.map(eq => `<h2 class="rt-equipo">Equipo ${nombre(eq) || 'sin asignar'}</h2><div class="rt-grid">${lista.filter(g => g.equipo === eq).map(bloque).join('')}</div>`).join('');
+
+    const conocidas = new Map();
+    for (const r of filas) if (!conocidas.has(r[0]) || (!conocidas.get(r[0]) && r[1])) conocidas.set(r[0], r[1] || '');
+    const datos = edit ? `<datalist id="rt-siglas">${[...conocidas].sort().map(([s, n]) => `<option value="${esc(s)}">${esc(n)}</option>`).join('')}</datalist>` : '';
+
+    const nuevoPromotor = edit ? `<section class="panel"><h2>Agregar un promotor</h2>
+        <form class="rt-form" data-form="rt-promotor">
+          <input name="nombre" placeholder="Nombre completo" aria-label="Nombre completo del promotor" autocomplete="off" required>
+          <select name="equipo" aria-label="Equipo"><option value="NORTE">Equipo Norte</option><option value="SUR">Equipo Sur</option></select>
+          <button type="submit" class="boton">Agregar promotor</button><output></output>
+        </form>
+        <p class="nota">El nombre debe ser el mismo con que aparece en el grupo de WhatsApp, para que sus capturas se le asignen.</p>
+      </section>` : '';
+
+    const filaSin = ({ i, r }) => `<tr><td>${siglas(r[0])}</td><td>${edit
+      ? `<input class="rt-nombre" data-i="${i}" value="${esc(r[1])}" aria-label="Nombre de la tienda ${esc(r[0])}" placeholder="Nombre de la tienda">` : esc(r[1] || 'Sin nombre')}</td><td>${edit
+      ? `<select class="rt-equipo-sel" data-i="${i}" aria-label="Equipo de ${esc(r[0])}">${['', 'NORTE', 'SUR'].map(e => `<option value="${e}" ${r[2] === e ? 'selected' : ''}>${e ? nombre(e) : 'Sin equipo'}</option>`).join('')}</select>` : nombre(r[2])}</td></tr>`;
+    const sin = `<details class="panel rt-sin" ${edit ? 'open' : ''}><summary><h2>Tiendas sin ruta</h2><span>${sinRuta.length}</span></summary>
+        <p class="nota">Tiendas que nadie visita por rutero. Están aquí para que sus siglas tengan nombre si alguien las reporta.</p>
+        <div class="tabla-caja alta"><table><thead><tr><th>Siglas</th><th>Tienda</th><th>Equipo</th></tr></thead><tbody>${sinRuta.map(filaSin).join('')}</tbody></table></div>
+        ${edit ? `<form class="rt-form" data-form="rt-nueva">
+          <input name="siglas" maxlength="3" size="4" placeholder="Siglas" aria-label="Siglas de la tienda nueva" autocomplete="off" required>
+          <input name="tienda" placeholder="Nombre de la tienda" aria-label="Nombre de la tienda nueva" autocomplete="off" required>
+          <select name="equipo" aria-label="Equipo"><option value="NORTE">Equipo Norte</option><option value="SUR">Equipo Sur</option></select>
+          <button type="submit" class="boton">Agregar tienda nueva</button><output></output>
+        </form>` : ''}
+      </details>`;
+
+    const V = estado.B.versiones;
+    const historial = V.length ? `<section class="panel"><h2>Ruteros anteriores</h2>
+        <p class="nota">Cada cambio de ruta guarda el rutero de antes. El cumplimiento de cada semana se calcula con el que estaba vigente.</p>
+        <ul class="rt-hist">${V.map(v => `<li>Vigente hasta el ${fechaLarga(v.hasta)}: ${plural(v.rutas.length, 'ruta', 'rutas')}, ${v.rutas.reduce((n, r) => n + r.dias.length, 0)} visitas por semana.</li>`).join('')}</ul>
+      </section>` : '';
+
+    const gh = GH.leer();
+    let barra;
+    if (!edit) {
+      barra = `<div class="rt-barra"><button type="button" class="boton grande" data-accion="rt-editar">Editar rutero</button>
+        <span class="nota">${gh ? `Esta página puede guardar en GitHub (${esc(gh.repo)}). <button type="button" class="enlace" data-accion="gh-quitar">Quitar la llave de este dispositivo</button>`
+          : 'Para guardar desde aquí hace falta conectar la página con GitHub; se hace una vez al guardar.'}</span></div>`;
+    } else if (R.descartar) {
+      barra = `<div class="rt-barra fija" role="alert"><b>¿Descartar los cambios del rutero?</b><span class="rt-esp"></span>
+        <button type="button" class="b-claro" data-accion="rt-seguir">Seguir editando</button><button type="button" class="boton" data-accion="rt-descartar">Sí, descartar</button></div>`;
+    } else {
+      barra = `<div class="rt-barra fija"><b>${hayCambios() ? 'Hay cambios sin guardar.' : 'Editando el rutero. Aún no hay cambios.'}</b><span class="rt-esp"></span>
+        <button type="button" class="b-claro" data-accion="rt-cancelar">Cancelar</button><button type="button" class="boton" data-accion="rt-guardar" ${hayCambios() ? '' : 'disabled'}>Guardar rutero</button></div>`;
+    }
+    const aviso = estado.aviso ? `<p class="rt-aviso" role="status">${esc(estado.aviso)}</p>` : '';
+    estado.aviso = '';
+
+    const titulo = `El rutero tiene ${plural(rutas, 'ruta', 'rutas')}: ${plural(lista.length, 'promotor', 'promotores')}, ${plural(conRuta.size, 'tienda', 'tiendas')} y ${plural(visitas, 'visita', 'visitas')} por semana.`;
+    const sub = edit ? 'Marca los días de visita de cada tienda, agrega o quita tiendas y promotores. Nada cambia hasta que guardes.'
+      : 'Es la base del cumplimiento: cada visita marcada aquí se espera en WhatsApp ese día, con sus seis pasos.';
+    // Al editar, la barra de guardar va al final para quedar fija abajo mientras se recorre el rutero.
+    return lema(titulo, sub) + aviso + (edit ? '' : barra) + datos + cuerpo + nuevoPromotor + sin + historial + (edit ? barra : '');
+  }
+
+  // -------- guardar: directo en GitHub (con una llave que solo vive en este navegador) o como archivo
+  const GH = {
+    leer() { try { const v = JSON.parse(localStorage.getItem('chequeo.github') || 'null'); return v && v.repo && v.token ? v : null; } catch (e) { return null; } },
+    guardar(v) { localStorage.setItem('chequeo.github', JSON.stringify(v)); },
+    quitar() { try { localStorage.removeItem('chequeo.github'); } catch (e) { /* sin almacenamiento */ } },
+    repoDeLaPagina() {
+      const h = location.hostname, r = location.pathname.split('/').filter(Boolean)[0];
+      return h.endsWith('.github.io') && r ? `${h.split('.')[0]}/${r}` : '';
+    },
+    cab(token) { return { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }; },
+    async probar(repo, token) {
+      let r;
+      try { r = await fetch('https://api.github.com/repos/' + repo, { headers: this.cab(token), cache: 'no-store' }); } catch (e) { throw new Error('RED'); }
+      if (r.status === 401) throw new Error('LLAVE');
+      if (r.status === 403 || r.status === 404) throw new Error('REPO');
+      if (!r.ok) throw new Error('RED');
+    },
+    // Toma la base publicada más reciente, le aplica el cambio y la sube. Así no pisa una carga de chats
+    // que se haya publicado mientras se editaba.
+    async publicar(aplicar, mensaje) {
+      const { repo, token } = this.leer();
+      const url = `https://api.github.com/repos/${repo}/contents/datos/base.js`;
+      for (let intento = 0; intento < 2; intento++) {
+        let r;
+        try { r = await fetch(url, { headers: this.cab(token), cache: 'no-store' }); } catch (e) { throw new Error('RED'); }
+        if (r.status === 401) throw new Error('LLAVE');
+        if (!r.ok) throw new Error(r.status === 403 || r.status === 404 ? 'REPO' : 'RED');
+        const meta = await r.json();
+        let texto = meta.content ? atob(meta.content.replace(/\s/g, '')) : '';
+        if (!texto) {
+          const crudo = await fetch(url, { headers: { ...this.cab(token), Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+          if (!crudo.ok) throw new Error('RED');
+          texto = await crudo.text();
+        }
+        const db = await Cifrado.abrir(Cifrado.sobreDe(texto), estado.llaves);
+        aplicar(db);
+        const nuevo = await Cifrado.cerrar(db, Cifrado.sobreDe(texto), estado.llaves);
+        let p;
+        try { p = await fetch(url, { method: 'PUT', headers: this.cab(token), body: JSON.stringify({ message: mensaje, content: btoa(nuevo.texto), sha: meta.sha }) }); } catch (e) { throw new Error('RED'); }
+        if (p.ok) return { db, sobre: nuevo.sobre };
+        if (p.status === 401) throw new Error('LLAVE');
+        if (p.status === 403 || p.status === 404) throw new Error('PERMISO');
+        if (p.status !== 409 && p.status !== 422) throw new Error('RED');
+      }
+      throw new Error('CHOQUE');
+    },
+  };
+  const ERRORES = {
+    LLAVE: 'GitHub no aceptó la llave. Puede haber vencido: conecta la página otra vez con una llave nueva.',
+    REPO: 'La llave no alcanza ese repositorio. Revisa el nombre y que la llave lo incluya.',
+    PERMISO: 'La llave no tiene permiso de escritura. Debe tener «Contents» en «Read and write» para este repositorio.',
+    CLAVE: 'La base publicada usa otra clave de acceso. Sal, vuelve a entrar con la clave nueva e intenta de nuevo.',
+    CHOQUE: 'La base cambió mientras se guardaba. Intenta de nuevo.',
+    RED: 'No se pudo conectar con GitHub. Revisa la conexión e intenta de nuevo.',
+    FORMATO: 'La base publicada no se pudo leer.',
+  };
+
+  const dlg = () => $('#dlg');
+  function abrirDialogo(html) { const d = dlg(); d.innerHTML = html; if (!d.open) d.showModal(); }
+
+  function abrirGuardar() {
+    const gh = GH.leer(), lunes = Calculo.lunesDe(Calculo.hoy());
+    abrirDialogo(`<form data-form="rt-guardar" class="dlg-form">
+      <h2>Guardar el rutero</h2>
+      <label class="opcion"><input type="radio" name="modo" value="cambio" checked>
+        <span><b>Es un cambio de ruta</b>Aplica desde <input type="date" name="desde" value="${lunes}" aria-label="Fecha desde la que aplica"> en adelante. Las semanas anteriores conservan el rutero de antes.</span></label>
+      <label class="opcion"><input type="radio" name="modo" value="correccion">
+        <span><b>Es una corrección</b>El rutero estaba mal capturado. También cambia el cumplimiento de las semanas que ya pasaron.</span></label>
+      <p class="dlg-estado" role="status"></p>
+      <div class="dlg-botones">
+        <button type="button" class="b-claro" data-accion="dlg-cerrar">Cancelar</button>
+        <button type="submit" name="via" value="archivo" class="b-claro">Descargar la base</button>
+        ${gh ? '<button type="submit" name="via" value="github" class="boton">Guardar y publicar</button>'
+          : '<button type="button" class="boton" data-accion="gh-conectar">Conectar con GitHub para guardar</button>'}
+      </div>
+      <p class="nota">${gh ? 'Guardar y publicar actualiza la página para todos en uno o dos minutos.' : 'Sin conectar, puedes descargar la base ya actualizada y entregarla para que se publique.'}</p>
+    </form>`);
+  }
+
+  function abrirConectar() {
+    const repo = (GH.leer() || {}).repo || GH.repoDeLaPagina();
+    abrirDialogo(`<form data-form="gh-guardar" class="dlg-form">
+      <h2>Conectar la página con GitHub</h2>
+      <p>Se hace una vez en este dispositivo. Con una llave, esta página puede guardar el rutero sin pasar por nadie. Quien no tenga la llave solo puede ver.</p>
+      <ol class="pasos">
+        <li><b>Crea la llave</b>En GitHub abre <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Fine-grained tokens</a>, ponle un nombre y elige cuándo vence.</li>
+        <li><b>Limítala a este repositorio</b>En «Repository access» elige «Only select repositories» y marca el repositorio de esta página.</li>
+        <li><b>Dale permiso de escritura</b>En «Permissions», dentro de «Repository permissions», pon «Contents» en «Read and write».</li>
+        <li><b>Pégala aquí</b>Pulsa «Generate token», copia la llave y pégala abajo.</li>
+      </ol>
+      <label class="campo">Repositorio<input name="repo" value="${esc(repo)}" placeholder="usuario/repositorio" pattern="[^/\\s]+/[^/\\s]+" autocomplete="off" required></label>
+      <label class="campo">Llave de GitHub<input name="token" type="password" autocomplete="off" spellcheck="false" required></label>
+      <p class="nota">La llave se guarda solo en este navegador. Quien la tenga puede cambiar los archivos de ese repositorio: no la compartas.</p>
+      <p class="dlg-estado" role="status"></p>
+      <div class="dlg-botones">
+        <button type="button" class="b-claro" data-accion="${estado.rut ? 'rt-guardar' : 'dlg-cerrar'}">Volver</button>
+        <button type="submit" class="boton">Probar y guardar la llave</button>
+      </div>
+    </form>`);
+  }
+
+  async function guardarRutero(form, via) {
+    const d = new FormData(form), modo = d.get('modo'), desde = d.get('desde');
+    const est = $('.dlg-estado', form), botones = form.querySelectorAll('button');
+    if (modo === 'cambio' && !/^\d{4}-\d{2}-\d{2}$/.test(desde || '')) { est.textContent = 'Elige la fecha desde la que aplica el cambio.'; return; }
+    const filas = estado.rut.filas.map(r => r.slice());
+    const aplicar = db => {
+      if (modo === 'cambio') {
+        const hasta = Calculo.sumar(desde, -1);
+        const hist = Array.isArray(db.ruteroHistorial) ? db.ruteroHistorial : (db.ruteroHistorial = []);
+        const ultimo = hist.reduce((m, h) => (h.hasta > m ? h.hasta : m), '');
+        // Si el rutero vigente empezó después de esa fecha, no hay tramo que archivar: se reemplaza.
+        if (!ultimo || ultimo < hasta) hist.push({ hasta, filas: db.rutero });
+      }
+      db.rutero = filas;
+    };
+    botones.forEach(b => { b.disabled = true; });
+    est.textContent = via === 'github' ? 'Guardando en GitHub…' : 'Preparando el archivo…';
+    try {
+      let res;
+      if (via === 'github') res = await GH.publicar(aplicar, 'Actualiza el rutero desde la pagina');
+      else {
+        const db = JSON.parse(JSON.stringify(estado.db));
+        aplicar(db);
+        const nuevo = await Cifrado.cerrar(db, estado.sobre, estado.llaves);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([nuevo.texto], { type: 'text/javascript' }));
+        a.download = 'base.js';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        res = { db, sobre: nuevo.sobre };
+      }
+      estado.db = res.db; estado.sobre = res.sobre; window.BASE_CIFRADA = res.sobre;
+      estado.B = Calculo.preparar(res.db);
+      estado.S = Calculo.semana(estado.B, estado.lunes);
+      estado.rut = null;
+      estado.aviso = via === 'github' ? 'Rutero guardado y publicado. Los demás lo verán en uno o dos minutos; si recargas antes, todavía sale el anterior.'
+        : 'Se descargó base.js con el rutero nuevo. Mientras ese archivo no se publique en la carpeta datos, al recargar la página verás el rutero anterior.';
+      dlg().close();
+      pintar(true);
+    } catch (e) {
+      est.textContent = ERRORES[e.message] || 'No se pudo guardar. Intenta de nuevo.';
+      botones.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  async function guardarLlave(form) {
+    const d = new FormData(form), repo = String(d.get('repo')).trim(), token = String(d.get('token')).trim();
+    const est = $('.dlg-estado', form), botones = form.querySelectorAll('button');
+    botones.forEach(b => { b.disabled = true; });
+    est.textContent = 'Probando la llave…';
+    try {
+      await GH.probar(repo, token);
+      GH.guardar({ repo, token });
+      if (estado.rut) abrirGuardar(); else { dlg().close(); pintar(false); }
+    } catch (e) {
+      est.textContent = ERRORES[e.message] || 'No se pudo probar la llave.';
+      botones.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  // Formularios del rutero. Devuelve el texto del error, o '' si se aplicó.
+  function altaRutero(tipo, f) {
+    const d = new FormData(f), F = estado.rut.filas, R = estado.rut;
+    const sig = mayus(d.get('siglas')).replace(/[^A-Z0-9]/g, '');
+    if (tipo === 'rt-tienda' || tipo === 'rt-nueva') {
+      if (!/^[A-Z0-9]{3}$/.test(sig)) return 'Las siglas son tres letras o números.';
+      const conocida = F.find(r => r[0] === sig);
+      const tienda = String(d.get('tienda') || '').trim() || (conocida ? conocida[1] : '');
+      if (!tienda) return 'Escribe el nombre de la tienda.';
+      if (tipo === 'rt-nueva') {
+        if (conocida) return `Las siglas ${sig} ya existen: ${conocida[1] || 'sin nombre'}.`;
+        F.push([sig, tienda, d.get('equipo'), '', '']);
+        return '';
+      }
+      const prom = f.dataset.promotor, eq = f.dataset.equipo;
+      if (F.some(r => r[0] === sig && r[3] === prom)) return 'Esa tienda ya está en esta ruta.';
+      const libre = F.find(r => r[0] === sig && !r[3]);
+      if (libre) { libre[1] = tienda; libre[2] = libre[2] || eq; libre[3] = prom; libre[4] = ''; }
+      else F.push([sig, tienda, (conocida && conocida[2]) || eq, prom, '']);
+      for (const r of F) if (r[0] === sig) r[1] = tienda;
+      R.vacios = R.vacios.filter(v => v.promotor !== prom);
+      return '';
+    }
+    const nom = mayus(d.get('nombre'));
+    if (nom.length < 5) return 'Escribe el nombre completo.';
+    if (tipo === 'rt-promotor') {
+      if (F.some(r => r[3] === nom) || R.vacios.some(v => v.promotor === nom)) return 'Ese promotor ya está en el rutero.';
+      R.vacios.push({ promotor: nom, equipo: d.get('equipo') });
+      return '';
+    }
+    if (tipo === 'rt-renombrar') {
+      const antes = f.dataset.promotor;
+      if (nom === antes) return 'Es el mismo nombre.';
+      for (const r of F) if (r[3] === antes) r[3] = nom;
+      for (const v of R.vacios) if (v.promotor === antes) v.promotor = nom;
+      return '';
+    }
+    return '';
+  }
+
   // ------------------------------------------------------------ pintar y eventos
-  const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, base: vBase };
+  const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, base: vBase };
 
   function pintar(arriba) {
     const B = estado.B;
@@ -489,7 +811,7 @@
     $('#semana').innerHTML = `<button type="button" data-accion="semana" data-paso="1" ${i >= B.semanas.length - 1 ? 'disabled' : ''} aria-label="Semana anterior">‹</button>
       <select id="sel-semana" aria-label="Semana que se muestra">${B.semanas.map(l => `<option value="${l}" ${l === estado.lunes ? 'selected' : ''}>${rangoSemana(l)}</option>`).join('')}</select>
       <button type="button" data-accion="semana" data-paso="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Semana siguiente">›</button>`;
-    $('#semana').hidden = estado.vista === 'base';
+    $('#semana').hidden = estado.vista === 'base' || estado.vista === 'rutero';
     $('#vista').innerHTML = PINTAR[estado.vista]();
     $('#pie').textContent = B.actualizado ? `Base actualizada el ${momento(B.actualizado)}.` : '';
     document.title = `${VISTAS.find(v => v[0] === estado.vista)[1]} – Chequeo de precios`;
@@ -519,10 +841,64 @@
       case 'promotor': { const p = el.dataset.promotor; if (estado.abiertos.has(p)) estado.abiertos.delete(p); else estado.abiertos.add(p); pintar(false); break; }
       case 'mas': f.limite += 500; $('#base-tabla').innerHTML = tablaBase(); break;
       case 'csv': descargarCsv(); break;
-      case 'salir': Cifrado.olvidar(); location.hash = ''; location.reload(); break;
+      case 'salir': Cifrado.olvidar(); estado.rut = null; location.hash = ''; location.reload(); break;
+
+      case 'rt-editar': estado.rut = { filas: estado.db.rutero.map(r => r.slice()), vacios: [], descartar: false }; pintar(false); break;
+      case 'rt-cancelar': if (hayCambios()) { estado.rut.descartar = true; pintar(false); } else { estado.rut = null; pintar(false); } break;
+      case 'rt-seguir': estado.rut.descartar = false; pintar(false); break;
+      case 'rt-descartar': estado.rut = null; pintar(false); break;
+      case 'rt-dia': {
+        const r = estado.rut.filas[Number(el.dataset.i)], d = diasDe(r[4]), x = el.dataset.d;
+        if (d.has(x)) d.delete(x); else d.add(x);
+        r[4] = diasTexto(d);
+        pintar(false);
+        const b = $(`[data-accion="rt-dia"][data-i="${el.dataset.i}"][data-d="${x}"]`);
+        if (b) b.focus({ preventScroll: true });
+        break;
+      }
+      case 'rt-quitar': {
+        const R = estado.rut, F = R.filas, i = Number(el.dataset.i), r = F[i], prom = r[3], eq = r[2];
+        // La última fila de una tienda se queda sin ruta, para no perder su nombre.
+        if (F.some((x, k) => k !== i && x[0] === r[0])) F.splice(i, 1); else { r[3] = ''; r[4] = ''; }
+        if (!F.some(x => x[3] === prom) && !R.vacios.some(v => v.promotor === prom)) R.vacios.push({ promotor: prom, equipo: eq });
+        pintar(false);
+        break;
+      }
+      case 'rt-guardar': abrirGuardar(); break;
+      case 'gh-conectar': abrirConectar(); break;
+      case 'gh-quitar': GH.quitar(); pintar(false); break;
+      case 'dlg-cerrar': dlg().close(); break;
     }
   });
-  document.addEventListener('change', ev => { if (ev.target.id === 'sel-semana') ir(estado.vista, ev.target.value); });
+  document.addEventListener('submit', ev => {
+    const f = ev.target, tipo = f.dataset && f.dataset.form;
+    if (!tipo) return;
+    ev.preventDefault();
+    if (tipo === 'rt-guardar') { guardarRutero(f, ev.submitter && ev.submitter.value === 'github' ? 'github' : 'archivo'); return; }
+    if (tipo === 'gh-guardar') { guardarLlave(f); return; }
+    const error = altaRutero(tipo, f);
+    if (error) { const o = $('output', f); if (o) o.textContent = error; return; }
+    pintar(false);
+  });
+  document.addEventListener('change', ev => {
+    const t = ev.target;
+    if (t.id === 'sel-semana') ir(estado.vista, t.value);
+    if (estado.rut && t.classList.contains('rt-nombre')) {
+      const F = estado.rut.filas, sig = F[Number(t.dataset.i)][0];
+      for (const r of F) if (r[0] === sig) r[1] = t.value.trim();
+      pintar(false);
+    }
+    if (estado.rut && t.classList.contains('rt-equipo-sel')) { estado.rut.filas[Number(t.dataset.i)][2] = t.value; pintar(false); }
+  });
+  // Al escribir siglas que ya existen, se propone el nombre de la tienda.
+  document.addEventListener('input', ev => {
+    const t = ev.target;
+    if (!estado.rut || t.name !== 'siglas' || !t.form || t.form.dataset.form !== 'rt-tienda') return;
+    const sig = mayus(t.value), campo = t.form.elements.tienda, r = estado.rut.filas.find(x => x[0] === sig);
+    if (r && r[1] && (!campo.value || campo.dataset.auto)) { campo.value = r[1]; campo.dataset.auto = '1'; }
+    else if (!r && campo.dataset.auto) { campo.value = ''; delete campo.dataset.auto; }
+  });
+  window.addEventListener('beforeunload', ev => { if (hayCambios()) { ev.preventDefault(); ev.returnValue = ''; } });
   // Las búsquedas repintan solo la tabla para no perder el cursor.
   document.addEventListener('input', ev => {
     if (ev.target.id === 'q-prod') { estado.f.q = ev.target.value; const t = $('#t-productos'); t.tBodies[0].outerHTML = filasProductos(); }
@@ -542,8 +918,10 @@
     });
   }
 
-  function entrar(db) {
+  function entrar(db, sobre, llaves) {
     estado.db = db;
+    estado.sobre = sobre;
+    estado.llaves = llaves;
     estado.B = Calculo.preparar(db);
     $('#acceso').hidden = true;
     $('#app').hidden = false;
@@ -561,7 +939,7 @@
     $('#acceso-fecha').textContent = sobre.actualizado ? `Base actualizada el ${momento(sobre.actualizado)}` : '';
     const guardadas = Cifrado.recordadas(sobre);
     if (guardadas) {
-      try { entrar(await Cifrado.abrir(sobre, guardadas)); return; } catch (e) { Cifrado.olvidar(); }
+      try { entrar(await Cifrado.abrir(sobre, guardadas), sobre, guardadas); return; } catch (e) { Cifrado.olvidar(); }
     }
     campo.focus();
     $('#form-acceso').addEventListener('submit', async ev => {
@@ -573,7 +951,7 @@
         const db = await Cifrado.abrir(sobre, llaves);
         Cifrado.recordar(sobre, llaves, $('#recordar').checked);
         campo.value = '';
-        entrar(db);
+        entrar(db, sobre, llaves);
       } catch (e) {
         msg.textContent = e.message === 'CLAVE' ? 'La clave no coincide. Revisa mayúsculas, guiones y números.' : 'No se pudo abrir la base. Vuelve a cargar la página e intenta de nuevo.';
         campo.select();

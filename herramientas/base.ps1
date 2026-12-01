@@ -37,6 +37,17 @@ $RutaClave = Join-Path $Privado 'clave.txt'
 $RutaJson = Join-Path $Privado 'base.json'
 if ($Json) { $RutaJson = $Json }
 $script:Sal = $null
+$script:BaseReal = -not $PSBoundParameters.ContainsKey('Base')
+
+# La pagina puede guardar el rutero directo en GitHub. Antes de tocar la base real se trae lo publicado,
+# para no pisar un cambio hecho desde la pagina.
+function Sincronizar {
+  if (-not $script:BaseReal) { return }
+  if (-not (Test-Path -LiteralPath (Join-Path $Raiz '.git'))) { return }
+  if (-not (git -C $Raiz remote)) { return }
+  git -C $Raiz pull --ff-only --quiet
+  if ($LASTEXITCODE -ne 0) { throw 'No se pudo traer la version publicada (git pull). Revisa la conexion, o si hay cambios locales sin publicar en datos\base.js.' }
+}
 
 function U([string]$s) { return [regex]::Unescape($s) }
 
@@ -880,6 +891,7 @@ function AgregaFaltantes([string]$tipo, $lineas, $m, [string]$siglas, [string]$p
 
 function Cargar([string[]]$rutas) {
   if (-not $rutas -or $rutas.Count -eq 0) { throw 'Falta la ruta del ZIP: base.ps1 cargar "C:\ruta\chat.zip"' }
+  Sincronizar
   $db = AbrirBase
   foreach ($k in 'rutero', 'precios', 'visitas', 'faltantes', 'bitacora') { $db[$k] = Lista $db[$k] }
 
@@ -1141,6 +1153,7 @@ switch ($Accion.ToLowerInvariant()) {
     foreach ($k in @($db['remitentes'].Keys)) { Write-Host "  Remitente: $k = $($db['remitentes'][$k])" }
   }
   'abrir' {
+    Sincronizar
     $db = AbrirBase
     New-Item -ItemType Directory -Force $Privado | Out-Null
     [IO.File]::WriteAllText($RutaJson, (AJson $db), $Utf8)
@@ -1156,6 +1169,7 @@ switch ($Accion.ToLowerInvariant()) {
     Write-Host "Guia: $(@($db['guia']).Count) productos. Rutero: $(@($db['rutero']).Count) filas. Capturas: $(@($db['precios']).Count) precios, $(@($db['visitas']).Count) visitas, $(@($db['faltantes']).Count) faltantes y reportes."
   }
   'clave' {
+    Sincronizar
     $db = AbrirBase
     if (-not $Nueva) { $Nueva = Read-Host 'Clave nueva (minimo 12 caracteres)' }
     $Nueva = $Nueva.Trim()

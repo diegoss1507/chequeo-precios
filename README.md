@@ -14,6 +14,7 @@ se abren en el navegador de quien tiene la clave; en este repositorio no hay nin
 | Productos | Los productos de la guía con su rango, el precio más bajo y más alto capturado y en qué tiendas se salen. |
 | Cumplimiento | Visitas del rutero contra lo capturado, por promotor y visita por visita. |
 | Faltantes y reportes | Agotados y sin etiqueta por producto y por tienda; aparte, los reportes de tienda. |
+| Rutero | Qué tiendas visita cada promotor y qué días. Se edita a mano aquí mismo. |
 | Base de datos | Bitácora de cargas, todas las capturas, la guía y el rutero, con búsqueda y descarga en CSV. |
 
 ## Cómo se actualiza
@@ -32,6 +33,17 @@ se abren en el navegador de quien tiene la clave; en este repositorio no hay nin
    ```
 
 Los chats se exportan completos cada vez; lo que ya estaba cargado no se duplica.
+
+## Cambiar el rutero
+
+En la sección «Rutero» se elige «Editar rutero», se marcan los días de cada tienda, se agregan o quitan
+tiendas y promotores, y se guarda. Al guardar se indica si es un cambio de ruta (aplica desde una fecha y
+las semanas anteriores conservan el rutero de antes) o una corrección.
+
+Para que la página guarde por sí sola hay que conectarla una vez con GitHub en ese dispositivo: la propia
+página explica cómo crear la llave (un *fine-grained token* limitado a este repositorio, con «Contents» en
+«Read and write»). La llave se guarda solo en ese navegador; quien no la tenga solo puede ver. Sin llave,
+la página deja descargar la base ya actualizada (`base.js`) para colocarla en `datos/` y publicar.
 
 ## Qué hay en cada carpeta
 

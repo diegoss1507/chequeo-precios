@@ -359,6 +359,75 @@ code { padding: .08em .4em; margin-right: .2em; background: var(--tinta); color:
 .reglas dt, .reglas dd { margin: 0; padding: 10px 0; border-top: 1px solid var(--linea-2); }
 .reglas dt { font-weight: 700; }
 
+/* ---------------------------------------------------------------- rutero */
+.rt-equipo { margin-top: 30px; font-stretch: 80%; font-weight: 750; font-size: 1.22rem; }
+.rt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 0 20px; align-items: start; }
+.rt { margin-top: 14px; }
+.rt-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 14px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1.5px solid var(--tinta); }
+.rt-cab h3 { font-size: 1.05rem; font-weight: 700; }
+.rt-cab span { color: var(--tinta-2); font-size: .85rem; }
+.t-rutero th, .t-rutero td { padding-top: 6px; padding-bottom: 6px; }
+.t-rutero thead th { border-bottom-width: 1px; }
+.t-rutero .d { width: 34px; padding-left: 3px; padding-right: 3px; text-align: center; }
+.t-rutero abbr { text-decoration: none; }
+.rt-tienda { white-space: nowrap; }
+.rt-n { width: 3.5em; color: var(--tinta-2); }
+/* cada casilla es un día de visita: amarilla como la etiqueta cuando toca ir */
+.dia { display: inline-block; width: 22px; height: 22px; border: 1px solid var(--linea); border-radius: 4px; background: var(--papel); vertical-align: middle; }
+.dia.on, .dia[aria-pressed="true"] { background: var(--etiqueta); border-color: var(--tinta); }
+button.dia { padding: 0; border-color: var(--tinta-3); background: var(--hoja); }
+button.dia:hover { border-color: var(--tinta); box-shadow: inset 0 0 0 2px var(--etiqueta-f); }
+button.dia[aria-pressed="true"]::after { content: "✓"; display: block; font-size: .8rem; font-weight: 800; line-height: 20px; }
+.rt-nombre { width: min(100%, 190px); padding: 4px 7px; border: 1px solid var(--tinta-3); border-radius: 5px; background: var(--hoja); font-size: .92rem; }
+.rt-form { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; margin-top: 12px; }
+.rt-form input, .rt-form select, .rt-equipo-sel { padding: 6px 8px; border: 1px solid var(--tinta-3); border-radius: 6px; background: var(--hoja); font-size: .9rem; }
+.rt-form input[name="siglas"] { width: 5.2em; text-transform: uppercase; }
+.rt-form input[name="tienda"], .rt-form input[name="nombre"] { flex: 1 1 170px; min-width: 0; }
+.rt-form output { flex-basis: 100%; color: var(--arriba); font-size: .86rem; font-weight: 600; }
+.rt-form output:empty { display: none; }
+.rt-mas { margin-top: 12px; font-size: .9rem; }
+.rt-mas summary, .rt-sin summary { cursor: pointer; }
+.rt-mas summary { color: var(--abajo); text-decoration: underline; }
+.rt-sin { margin-top: 26px; }
+.rt-sin summary { display: flex; align-items: baseline; gap: 10px; list-style: none; }
+.rt-sin summary::-webkit-details-marker { display: none; }
+.rt-sin summary::before { content: "▸"; color: var(--tinta-3); transition: transform .15s; }
+.rt-sin[open] summary::before { transform: rotate(90deg); }
+.rt-sin summary span { color: var(--tinta-2); }
+.rt-hist { margin: 4px 0 0; padding-left: 1.2em; }
+.rt-barra { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin-top: 22px; }
+.rt-barra .nota { margin: 0; }
+.rt-barra.fija {
+  position: sticky; bottom: 12px; z-index: 15;
+  padding: 10px 14px; border-radius: 8px;
+  background: var(--tinta); color: #fff;
+  box-shadow: 0 10px 30px rgba(18, 36, 29, .35);
+}
+.rt-esp { flex: 1; }
+.rt-aviso { margin-top: 18px; padding: 10px 14px; border-left: 4px solid var(--bien); background: var(--bien-f); max-width: 80ch; }
+.boton.grande { padding: 9px 18px; font-size: 1rem; }
+.b-claro { padding: 6px 12px; border: 1px solid var(--tinta-3); border-radius: 6px; background: var(--hoja); color: var(--tinta); font-size: .88rem; font-weight: 600; }
+.rt-barra.fija .b-claro { border-color: rgba(255, 255, 255, .4); background: transparent; color: #fff; }
+
+/* ---------------------------------------------------------------- diálogo */
+.dlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 0; border-radius: 10px; background: var(--hoja); color: var(--tinta); box-shadow: 0 30px 80px rgba(0, 0, 0, .45); }
+.dlg::backdrop { background: rgba(18, 36, 29, .6); }
+.dlg-form { padding: 24px; }
+.dlg-form h2 { font-stretch: var(--angosta); font-weight: 800; font-size: 1.7rem; line-height: 1.05; margin-bottom: 12px; }
+.dlg-form > p { margin-top: 10px; }
+.opcion { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 12px; border: 1px solid var(--linea); border-radius: 8px; cursor: pointer; }
+.opcion:has(input:checked) { border-color: var(--tinta); background: var(--etiqueta-f); }
+.opcion input[type="radio"] { margin-top: 3px; accent-color: var(--tinta); }
+.opcion b { display: block; }
+.opcion input[type="date"] { padding: 3px 6px; border: 1px solid var(--tinta-3); border-radius: 5px; background: var(--hoja); }
+.campo { display: block; margin-top: 12px; font-weight: 650; font-size: .9rem; }
+.campo input { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1.5px solid var(--tinta); border-radius: 6px; font-weight: 400; font-size: 1rem; }
+.dlg-estado { min-height: 1.45em; margin-top: 12px; font-weight: 650; color: var(--arriba); }
+.dlg-botones { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.dlg-botones button { padding: 9px 14px; font-size: .95rem; }
+.dlg .pasos li { padding-top: 8px; padding-bottom: 8px; }
+.dlg a { color: var(--abajo); }
+
 /* ---------------------------------------------------------------- pantallas angostas */
 @media (max-width: 1180px) {
   .dos, .dos.parejo { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -384,6 +453,12 @@ code { padding: .08em .4em; margin-right: .2em; background: var(--tinta); color:
   .segmentos { max-width: 100%; overflow-x: auto; }
   .reglas { grid-template-columns: minmax(0, 1fr); }
   .reglas dd { border-top: 0; padding-top: 0; }
+  /* al editar en pantalla angosta el nombre baja de renglón y la tabla se recorre de lado */
+  .t-rutero:has(.rt-nombre) { min-width: 460px; }
+  .t-rutero:has(.rt-nombre) .rt-tienda { white-space: normal; min-width: 150px; }
+  .t-rutero .rt-nombre { display: block; width: 100%; margin-top: 4px; }
+  .rt-barra.fija { bottom: 8px; }
+  .dlg-form { padding: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media print {

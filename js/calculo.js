@@ -14,16 +14,25 @@ const Calculo = (() => {
   function preparar(db) {
     const guia = new Map(db.guia.map((g, i) => [g[0], { i, codigo: g[0], razon: g[1], familia: g[2], producto: g[3], unidad: g[4], min: g[5], max: g[6], nota: g[7] || '' }]));
     const tiendas = new Map();
-    const rutas = [];
-    for (const [siglas, nombre, equipo, promotor, dias] of db.rutero) {
-      if (!tiendas.has(siglas)) tiendas.set(siglas, { siglas, nombre: nombre || '', equipo: equipo || '', promotores: [] });
-      const t = tiendas.get(siglas);
-      if (!t.nombre && nombre) t.nombre = nombre;
-      if (promotor) {
-        if (!t.promotores.includes(promotor)) t.promotores.push(promotor);
-        rutas.push({ siglas, tienda: nombre, equipo, promotor, dias: (dias || '').split(/\s+/).map(x => DIAS.indexOf(x)).filter(i => i >= 0) });
+    const leerRutas = (filas, vigente) => {
+      const rutas = [];
+      for (const [siglas, nombre, equipo, promotor, dias] of filas) {
+        if (!tiendas.has(siglas)) tiendas.set(siglas, { siglas, nombre: nombre || '', equipo: equipo || '', promotores: [] });
+        const t = tiendas.get(siglas);
+        if (!t.nombre && nombre) t.nombre = nombre;
+        if (promotor) {
+          if (vigente && !t.promotores.includes(promotor)) t.promotores.push(promotor);
+          rutas.push({ siglas, tienda: nombre, equipo, promotor, dias: (dias || '').split(/\s+/).map(x => DIAS.indexOf(x)).filter(i => i >= 0) });
+        }
       }
-    }
+      return rutas;
+    };
+    const rutas = leerRutas(db.rutero, true);
+    // Un cambio de ruta aplica desde una fecha: las visitas programadas de cada día salen del rutero
+    // que estaba vigente ese día. ruteroHistorial guarda los anteriores con su último día («hasta»).
+    const versiones = (db.ruteroHistorial || []).filter(h => h && h.hasta && Array.isArray(h.filas))
+      .sort((a, b) => a.hasta.localeCompare(b.hasta)).map(h => ({ hasta: h.hasta, rutas: leerRutas(h.filas, false) }));
+    const rutasEn = f => (versiones.find(v => v.hasta >= f) || { rutas }).rutas;
     const precios = db.precios.map((r, i) => ({ i, fecha: r[0], hora: r[1], siglas: r[2], promotor: r[3], codigo: r[4], men: r[5], may: r[6], texto: r[7], nota: r[8] || '' }));
     const visitas = db.visitas.map((r, i) => ({ i, fecha: r[0], siglas: r[1], promotor: r[2], entrada: r[3], salida: r[4], antes: r[5], despues: r[6], nPrecios: r[7] || 0, ok: !!r[8], agotados: r[9] || 0, sinEtiqueta: r[10] || 0, nota: r[11] || '' }));
     const faltantes = db.faltantes.map((r, i) => ({ i, fecha: r[0], hora: r[1], siglas: r[2], promotor: r[3], tipo: r[4], codigo: r[5] || '', texto: r[6] || '', analisis: r[7] || '', categoria: r[8] || '' }));
@@ -41,7 +50,7 @@ const Calculo = (() => {
     const fin = lunesDe(ultimo || hoy());
     for (let l = lunesDe(primero && primero <= fin ? primero : fin); l <= fin; l = sumar(l, 7)) semanas.unshift(l);
 
-    return { guia, tiendas, rutas, precios, visitas, faltantes, bitacora, config, ultimo, semanas, actualizado: db.actualizado };
+    return { guia, tiendas, rutas, rutasEn, versiones, precios, visitas, faltantes, bitacora, config, ultimo, semanas, actualizado: db.actualizado };
   }
 
   // Estado de un precio contra el rango de la guía. El rango vale igual para menudeo y mayoreo.
@@ -142,14 +151,17 @@ const Calculo = (() => {
     const idx = new Map(visSem.map(v => [llave(v.fecha, v.siglas, v.promotor), v]));
     const completa = v => !!(v && v.entrada && v.antes > 0 && v.despues > 0 && v.salida);
     const programadas = [];
-    if (corte) for (const r of B.rutas) for (const d of r.dias) {
+    const promotores = new Map();
+    const alta = r => { if (!promotores.has(r.promotor)) promotores.set(r.promotor, { promotor: r.promotor, equipo: r.equipo, prog: [], fuera: [] }); };
+    for (let d = 0; d < 7; d++) {
       const f = sumar(lunes, d);
-      if (f >= inicio && f <= corte) programadas.push({ fecha: f, siglas: r.siglas, tienda: r.tienda, equipo: r.equipo, promotor: r.promotor, v: idx.get(llave(f, r.siglas, r.promotor)) || null });
+      for (const r of B.rutasEn(f)) {
+        alta(r);
+        if (corte && f >= inicio && f <= corte && r.dias.includes(d)) programadas.push({ fecha: f, siglas: r.siglas, tienda: r.tienda, equipo: r.equipo, promotor: r.promotor, v: idx.get(llave(f, r.siglas, r.promotor)) || null });
+      }
     }
     const enRutero = new Set(programadas.map(x => llave(x.fecha, x.siglas, x.promotor)));
     const fueraRutero = visSem.filter(v => !enRutero.has(llave(v.fecha, v.siglas, v.promotor))).sort(orden).map(v => ({ ...v, t: tienda(v.siglas) }));
-    const promotores = new Map();
-    for (const r of B.rutas) if (!promotores.has(r.promotor)) promotores.set(r.promotor, { promotor: r.promotor, equipo: r.equipo, prog: [], fuera: [] });
     for (const x of programadas) promotores.get(x.promotor).prog.push(x);
     for (const v of fueraRutero) if (promotores.has(v.promotor)) promotores.get(v.promotor).fuera.push(v);
     const resumen = lista => {
