@@ -765,7 +765,7 @@ function ProductosFaltantes($lineas, $guia, $guiaFichas, $enMensaje) {
 function Categoria([string]$n) {
   if ($n -match 'PLAGA|GORGOJO|PALOMILLA|BICHO|ROEDOR|RATON' -and $n -notmatch 'SIN (PRESENCIA DE )?PLAGA|NO (EXISTA|HAY|HUBO|SE ENCONTRO) PLAGA') { return 'PLAGA' }
   if ($n -match 'CADUC|VENCID') { return 'CADUCIDAD' }
-  if ($n -match 'DANAD|ROTO|ROTA|MALTRAT|MOJAD') { return (U 'PRODUCTO DA\u00d1ADO') }
+  if ($n -match 'DANAD|\bROT[OA]S?\b|MALTRAT|MOJAD') { return (U 'PRODUCTO DA\u00d1ADO') }
   if ($n -match 'COMPETENCIA|OTRA MARCA|ALAZAN|XALAPENO|SCORPION') { return 'COMPETENCIA' }
   if ($n -match 'NO SE (ESTA )?DESPLAZA|DRENAR|LENTO MOVIMIENTO') { return (U 'ROTACI\u00d3N') }
   if ($n -match 'ESPACIO ADICIONAL|EXHIB|CABECERA|ISLA|TARIMA') { return (U 'EXHIBICI\u00d3N') }

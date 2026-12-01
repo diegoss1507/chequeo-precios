@@ -83,8 +83,10 @@ const Calculo = (() => {
 
   const mayorDev = lista => lista.reduce((m, p) => (p.dev != null && (m == null || Math.abs(p.dev) > Math.abs(m.dev)) ? p : m), null);
 
-  function semana(B, lunes) {
-    const domingo = sumar(lunes, 6);
+  // Todo se calcula para un periodo cualquiera (lunes = primer día, domingo = último). Las pantallas
+  // semanales piden lunes a domingo; la presentación pide el rango que se quiera reportar.
+  const semana = (B, lunes) => periodo(B, lunes, sumar(lunes, 6));
+  function periodo(B, lunes, domingo) {
     const en = f => f >= lunes && f <= domingo;
     // Corte: último día con datos dentro de la semana.
     const corte = B.ultimo && B.ultimo >= lunes ? (B.ultimo < domingo ? B.ultimo : domingo) : null;
@@ -153,8 +155,8 @@ const Calculo = (() => {
     const programadas = [];
     const promotores = new Map();
     const alta = r => { if (!promotores.has(r.promotor)) promotores.set(r.promotor, { promotor: r.promotor, equipo: r.equipo, prog: [], fuera: [] }); };
-    for (let d = 0; d < 7; d++) {
-      const f = sumar(lunes, d);
+    for (let f = lunes; f <= domingo; f = sumar(f, 1)) {
+      const d = diaSemana(f);
       for (const r of B.rutasEn(f)) {
         alta(r);
         if (corte && f >= inicio && f <= corte && r.dias.includes(d)) programadas.push({ fecha: f, siglas: r.siglas, tienda: r.tienda, equipo: r.equipo, promotor: r.promotor, v: idx.get(llave(f, r.siglas, r.promotor)) || null });
@@ -214,9 +216,33 @@ const Calculo = (() => {
       tiendasReporte: new Set(reportes.map(f => f.siglas)).size,
     };
 
+    // ---- Trabajo en tienda: todas las visitas del periodo, estén o no en el rutero
+    const porDia = new Map(), porSiglas = new Map();
+    for (const v of visSem) {
+      if (!porDia.has(v.fecha)) porDia.set(v.fecha, { fecha: v.fecha, visitas: 0, tiendas: new Set() });
+      const d = porDia.get(v.fecha); d.visitas++; d.tiendas.add(v.siglas);
+      if (!porSiglas.has(v.siglas)) porSiglas.set(v.siglas, { t: tienda(v.siglas), visitas: 0, fotos: 0, conEvidencia: 0 });
+      const s = porSiglas.get(v.siglas);
+      s.visitas++; s.fotos += (v.antes || 0) + (v.despues || 0);
+      if (v.antes > 0 && v.despues > 0) s.conEvidencia++;
+    }
+    const duraciones = visSem.filter(v => v.entrada && v.salida && minutos(v.salida) >= minutos(v.entrada)).map(v => minutos(v.salida) - minutos(v.entrada));
+    const trabajo = {
+      visitas: visSem.length,
+      tiendas: [...porSiglas.values()].sort((a, b) => a.t.siglas.localeCompare(b.t.siglas)),
+      conAntes: visSem.filter(v => v.antes > 0).length,
+      conDespues: visSem.filter(v => v.despues > 0).length,
+      conEvidencia: visSem.filter(v => v.antes > 0 && v.despues > 0).length,
+      completas: visSem.filter(completa).length,
+      conPrecios: visSem.filter(v => v.nPrecios > 0 || v.ok).length,
+      fotos: visSem.reduce((n, v) => n + (v.antes || 0) + (v.despues || 0), 0),
+      minutos: duraciones.length ? Math.round(duraciones.reduce((a, b) => a + b, 0) / duraciones.length) : null,
+      porDia: [...porDia.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)).map(d => ({ fecha: d.fecha, visitas: d.visitas, tiendas: d.tiendas.size })),
+    };
+
     const conDatos = new Set([...B.precios, ...B.visitas, ...B.faltantes].filter(x => en(x.fecha)).map(x => x.fecha)).size;
-    return { lunes, domingo, corte, conDatos, precios, productos, fueraDeGuia, cumplimiento, faltantes };
+    return { lunes, domingo, corte, conDatos, precios, productos, fueraDeGuia, cumplimiento, faltantes, trabajo };
   }
 
-  return { preparar, semana, evaluar, lado, aFecha, sumar, lunesDe, diaSemana, hoy, minutos };
+  return { preparar, semana, periodo, evaluar, lado, aFecha, sumar, lunesDe, diaSemana, hoy, minutos };
 })();

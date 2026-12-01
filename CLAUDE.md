@@ -35,6 +35,24 @@ mismo; vive solo en su navegador) o descargando un `base.js` ya cifrado. Consecu
   `base.ps1 estado -Base <ese archivo>`, copiarlo a `datos/base.js` y publicar.
 - Nunca pedir ni escribir la llave de GitHub del usuario; la pone él en la página.
 
+## La presentación para el cliente
+
+La sección «Presentación» (`js/presentacion.js`) arma láminas 16:9 con las capturas de un rango de fechas:
+portada, lo más relevante, trabajo de acomodo, evidencia de antes y después, exhibiciones, chequeo de
+precios dentro y fuera de margen, faltantes, reportes de tienda y siguientes pasos. No muestra nombres de
+promotores. Se presenta en la propia página o se imprime a PDF (una lámina por hoja).
+
+- **Fotos**: el usuario las sube en la página y elige tienda, tipo y día. Se guardan reducidas solo en su
+  navegador (IndexedDB); no van a la base ni a GitHub. Los chats llegan sin fotos, así que no hay otra fuente.
+- **Textos**: título, cliente, puntos relevantes y siguientes pasos se corrigen sobre la lámina y se guardan
+  por periodo en ese navegador.
+- **Análisis** (lo hace Claude en cada carga): leer los reportes de tienda del periodo, escribir el análisis
+  de cada uno (columna 8 de `faltantes`, una frase limpia y sin nombres) y agregar a `analisis` un elemento
+  `{ "desde", "hasta", "relevante": [hasta 5 frases], "pasos": [hasta 5 frases] }`. La página usa ese texto
+  cuando el periodo elegido coincide exacto; si no hay, redacta los puntos sola con los números.
+  Los números de las frases deben salir de la página (periodo exacto), no de memoria.
+  Ejemplo de cómo se aplicó: `privado/analisis-20261130.json` (reglas por texto + resumen del periodo).
+
 ## Corregir datos a mano (guía, rutero, remitentes, una captura)
 
 `base.ps1 abrir` deja `privado/base.json` legible; se edita y `base.ps1 guardar` lo cifra de vuelta.
@@ -43,6 +61,7 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
 - `guia`: código, razón social, familia, producto, unidad, mínimo, máximo, nota.
 - `rutero`: siglas, tienda, equipo, promotor, días (`L MA MI J V S D` separados por espacio). Sin promotor = tienda sin ruta.
 - `ruteroHistorial`: lista de `{ "hasta": "AAAA-MM-DD", "filas": [...] }` con los ruteros anteriores.
+- `analisis`: lista de `{ "desde", "hasta", "relevante": [...], "pasos": [...] }`, el resumen escrito de cada periodo reportado.
 - `precios`: fecha, hora, siglas, promotor, código, menudeo, mayoreo, texto original, nota de la carga.
 - `visitas`: fecha, siglas, promotor, entrada, salida, fotos antes, fotos después, precios capturados, precios OK, agotados, sin etiqueta, nota.
 - `faltantes`: fecha, hora, siglas, promotor, tipo (`AGOTADO`, `SIN ETIQUETA`, `REPORTE`), código, texto original, análisis, categoría.

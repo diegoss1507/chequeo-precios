@@ -99,7 +99,7 @@
     aviso: '',      // mensaje que se muestra una vez arriba del rutero
     llaves: null, sobre: null,
   };
-  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['rutero', 'Rutero'], ['base', 'Base de datos']];
+  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['rutero', 'Rutero'], ['presentacion', 'Presentación'], ['base', 'Base de datos']];
 
   function contexto() {
     const S = estado.S;
@@ -803,7 +803,7 @@
   }
 
   // ------------------------------------------------------------ pintar y eventos
-  const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, base: vBase };
+  const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, presentacion: () => Presentacion.html({ db: estado.db, B: estado.B }), base: vBase };
 
   function pintar(arriba) {
     const B = estado.B;
@@ -812,8 +812,9 @@
     $('#semana').innerHTML = `<button type="button" data-accion="semana" data-paso="1" ${i >= B.semanas.length - 1 ? 'disabled' : ''} aria-label="Semana anterior">‹</button>
       <select id="sel-semana" aria-label="Semana que se muestra">${B.semanas.map(l => `<option value="${l}" ${l === estado.lunes ? 'selected' : ''}>${rangoSemana(l)}</option>`).join('')}</select>
       <button type="button" data-accion="semana" data-paso="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Semana siguiente">›</button>`;
-    $('#semana').hidden = estado.vista === 'base' || estado.vista === 'rutero';
+    $('#semana').hidden = ['base', 'rutero', 'presentacion'].includes(estado.vista);
     $('#vista').innerHTML = PINTAR[estado.vista]();
+    if (estado.vista === 'presentacion') Presentacion.montar();
     $('#pie').textContent = B.actualizado ? `Base actualizada el ${momento(B.actualizado)}.` : '';
     document.title = `${VISTAS.find(v => v[0] === estado.vista)[1]} – Chequeo de precios`;
     if (arriba) window.scrollTo(0, 0);

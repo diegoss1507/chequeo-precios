@@ -15,6 +15,7 @@ se abren en el navegador de quien tiene la clave; en este repositorio no hay nin
 | Cumplimiento | Visitas del rutero contra lo capturado, por promotor y visita por visita. |
 | Faltantes y reportes | Agotados y sin etiqueta por producto y por tienda; aparte, los reportes de tienda. |
 | Rutero | Qué tiendas visita cada promotor y qué días. Se edita a mano aquí mismo. |
+| Presentación | Reporte para el cliente en láminas: trabajo de acomodo, precios dentro y fuera de margen, faltantes y lo más relevante, con fotos de evidencia. |
 | Base de datos | Bitácora de cargas, todas las capturas, la guía y el rutero, con búsqueda y descarga en CSV. |
 
 ## Cómo se actualiza
@@ -44,6 +45,16 @@ Para que la página guarde por sí sola hay que conectarla una vez con GitHub en
 página explica cómo crear la llave (un *fine-grained token* limitado a este repositorio, con «Contents» en
 «Read and write»). La llave se guarda solo en ese navegador; quien no la tenga solo puede ver. Sin llave,
 la página deja descargar la base ya actualizada (`base.js`) para colocarla en `datos/` y publicar.
+
+## Presentar el reporte al cliente
+
+En «Presentación» se eligen las fechas que se reportan y las láminas se arman solas. Las fotos de evidencia
+se suben ahí mismo indicando tienda, qué muestran (antes, después, exhibición, etiqueta de precio) y día;
+el «antes» y el «después» de la misma tienda y día salen uno junto al otro. Los textos subrayados se pueden
+corregir sobre la lámina. «Presentar» muestra una lámina a la vez (flechas para avanzar, Esc para salir) e
+«Imprimir o guardar PDF» saca una lámina por hoja.
+
+Las fotos y los textos corregidos se guardan solo en el navegador donde se hicieron: no se publican.
 
 ## Qué hay en cada carpeta
 
