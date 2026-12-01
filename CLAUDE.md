@@ -44,7 +44,26 @@ Los nombres de promotor deben ser idénticos a los del rutero.
   y abrir `http://localhost:8765/?prueba=1` (servidor: configuración `chequeo-precios` de `.claude/launch.json`).
   Hay dos chats de ejemplo en `privado/prueba/` (formato Android y iPhone).
 
-## Pendiente conocido
+## Cómo llegan los chats reales (primera carga: 27 al 30 de noviembre de 2026)
 
-El lector se escribió con el formato de la guía y chats de ejemplo. Con los primeros chats reales hay
-que revisar cómo escriben los promotores (sobre todo fotos sin texto y productos sin código) y ajustar.
+- El ZIP trae `chat.txt` y `chat.md` (mismo contenido; se lee el `.txt`). Fechas `[11/27/26, 8:03:12 AM]`
+  (mes/día), fotos como `<imagen omitida>`, álbumes como `<Mensaje de album>`.
+- Hay dos grupos: el de captura (promotores de norte y sur juntos) y el de las líderes de equipo. Se cargan los dos.
+- Los promotores mandan **todos** los precios que revisan (unos cinco productos por visita), no solo los fuera de rango.
+- Escriben «Faltantes» (se guarda como `AGOTADO`), «Chequeo» o «Precios», «Reporte», «Saliendo»; ponen las
+  siglas antes o después de la palabra, en otro renglón o en otro mensaje; a veces el nombre («zorro Tulyehualco»)
+  o una forma corta («Z-C47»). Todo eso lo entiende `Segmentos` / `AnalizaLinea` / `RefTienda`.
+- La foto con liga de TimeMark («Ubicación y verificación») es evidencia de llegada o salida, no de anaquel.
+- Con mala señal las fotos llegan después del texto de precios; por eso se aceptan hasta 3 minutos después del paso.
+- Códigos mal tecleados: se corrigen solos cuando hay un único código de la guía a un dígito de distancia,
+  el precio cabe en ese producto y el código no viene ya en el mismo mensaje. Queda anotado en la nota.
+- `config.alias` guarda otras siglas con que escriben una tienda del rutero (hoy `ZSU` → `PSU`).
+
+Lo que la carga **no** hace y hay que revisar a ojo:
+
+- Mensajes sin siglas ni nombre de tienda (comentarios sueltos, «Reporte de fulano» con foto) no se cargan.
+  `-Ignorados privado\ignorados.txt` los lista para revisarlos.
+- Aclaraciones entre personas («perdón, era ZSV») se corrigen a mano con `abrir` / `guardar` y se deja nota
+  en la visita. `guardar` vuelve a contar precios y faltantes por visita.
+- Volver a cargar un ZIP ya cargado no duplica, pero sí deshace una corrección manual de siglas en esas fechas.
+- Cualquier `.ps1` (también los de `privado/`) debe ir en ASCII: un acento escrito tal cual se daña al guardar.
