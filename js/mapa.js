@@ -250,7 +250,9 @@ const Mapa = (() => {
     if (mapa) { mapa.remove(); mapa = null; }
     lienzo.innerHTML = '';
     mapa = L.map(lienzo, { zoomControl: true, attributionControl: true, minZoom: 4, maxZoom: 18 });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(mapa);
+    // OpenStreetMap niega las imágenes («Access denied») si la petición no dice desde qué sitio se hace:
+    // cada tesela lleva su propia política para que siempre vaya el origen, aunque la página cambie la suya.
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin', attribution: '&copy; colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(mapa);
     const lejos = () => lienzo.classList.toggle('lejos', mapa.getZoom() < 10);
     mapa.on('zoomend', lejos);
     mapa.on('click', ev => { if (est.moviendo) colocar(est.moviendo, ev.latlng.lat, ev.latlng.lng); });

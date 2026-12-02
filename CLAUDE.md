@@ -67,6 +67,9 @@ tienda se ve el último precio de cada producto y la semana en que se capturó, 
   corrige en la página («Corregir ubicación»: clic en el mapa o pegar coordenadas) y se guardan igual que el
   rutero. Una tienda nueva del rutero no aparece en el mapa hasta que tenga ubicación.
 - Si se agrega una tienda, darle una ubicación aproximada con `abrir` / `guardar` y dejar el 1 al final.
+- OpenStreetMap niega las teselas (devuelve una imagen de «acceso bloqueado») cuando la petición no lleva
+  `Referer`. No poner en la página `<meta name="referrer" content="no-referrer">` ni nada parecido: el 2-dic-2026
+  eso dejó el mapa bloqueado. Al tocar la página, mirar el mapa en una captura, no solo contar teselas cargadas.
 
 ## Las fichas de calidad-precio
 
