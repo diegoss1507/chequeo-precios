@@ -99,7 +99,7 @@
     aviso: '',      // mensaje que se muestra una vez arriba del rutero
     llaves: null, sobre: null,
   };
-  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['mapa', 'Mapa'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['rutero', 'Rutero'], ['presentacion', 'Presentación'], ['base', 'Base de datos']];
+  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['calidad', 'Calidad-precio'], ['mapa', 'Mapa'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['rutero', 'Rutero'], ['presentacion', 'Presentación'], ['base', 'Base de datos']];
 
   function contexto() {
     const S = estado.S;
@@ -646,6 +646,18 @@
       }
       throw new Error('CHOQUE');
     },
+    // Crea un archivo nuevo en el repositorio (una foto ya cifrada). No pisa nada: cada foto tiene nombre propio.
+    async subirArchivo(ruta, bytes, mensaje) {
+      const { repo, token } = this.leer();
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      let p;
+      try { p = await fetch(`https://api.github.com/repos/${repo}/contents/${ruta}`, { method: 'PUT', headers: this.cab(token), body: JSON.stringify({ message: mensaje, content: btoa(s) }) }); } catch (e) { throw new Error('RED'); }
+      if (p.ok) return;
+      if (p.status === 401) throw new Error('LLAVE');
+      if (p.status === 403 || p.status === 404) throw new Error('PERMISO');
+      throw new Error('RED');
+    },
   };
   const ERRORES = {
     LLAVE: 'GitHub no aceptó la llave. Puede haber vencido: conecta la página otra vez con una llave nueva.',
@@ -720,6 +732,16 @@
     estado.db = res.db; estado.sobre = res.sobre; window.BASE_CIFRADA = res.sobre;
     estado.B = Calculo.preparar(res.db);
     estado.S = Calculo.semana(estado.B, estado.lunes);
+  }
+
+  // Una foto ya cifrada: con llave va directo a GitHub; sin llave se descarga para entregarla junto con la base.
+  async function subirFoto(id, bytes, via) {
+    if (via === 'github') { await GH.subirArchivo(`datos/fotos/${id}.bin`, bytes, 'Agrega una foto de calidad-precio desde la pagina'); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    a.download = `${id}.bin`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   async function guardarRutero(form, via) {
@@ -811,6 +833,8 @@
   // ------------------------------------------------------------ pintar y eventos
   const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, presentacion: () => Presentacion.html({ db: estado.db, B: estado.B }),
     mapa: () => Mapa.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza ubicaciones de tiendas desde la pagina'), conectado: () => !!GH.leer(), conectar: abrirConectar, dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES }),
+    calidad: () => Calidad.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza comparativas de calidad-precio desde la pagina'), subirFoto,
+      conectado: () => !!GH.leer(), dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES }),
     base: vBase };
 
   function pintar(arriba) {
@@ -820,10 +844,11 @@
     $('#semana').innerHTML = `<button type="button" data-accion="semana" data-paso="1" ${i >= B.semanas.length - 1 ? 'disabled' : ''} aria-label="Semana anterior">‹</button>
       <select id="sel-semana" aria-label="Semana que se muestra">${B.semanas.map(l => `<option value="${l}" ${l === estado.lunes ? 'selected' : ''}>${rangoSemana(l)}</option>`).join('')}</select>
       <button type="button" data-accion="semana" data-paso="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Semana siguiente">›</button>`;
-    $('#semana').hidden = ['base', 'rutero', 'presentacion', 'mapa'].includes(estado.vista);
+    $('#semana').hidden = ['base', 'rutero', 'presentacion', 'mapa', 'calidad'].includes(estado.vista);
     $('#vista').innerHTML = PINTAR[estado.vista]();
     if (estado.vista === 'presentacion') Presentacion.montar();
     if (estado.vista === 'mapa') Mapa.montar();
+    if (estado.vista === 'calidad') Calidad.montar();
     $('#pie').textContent = B.actualizado ? `Base actualizada el ${momento(B.actualizado)}.` : '';
     document.title = `${VISTAS.find(v => v[0] === estado.vista)[1]} – Chequeo de precios`;
     if (arriba) window.scrollTo(0, 0);

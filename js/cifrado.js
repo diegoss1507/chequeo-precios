@@ -50,6 +50,33 @@ const Cifrado = (() => {
     return { sobre, texto };
   }
 
+  // Fotos: cada una se cifra con una llave propia de 64 bytes al azar (32 AES-256-CBC + 32 HMAC-SHA256) que
+  // se guarda dentro de la base. El archivo es IV (16) + firma (32) + datos cifrados.
+  async function cerrarBytes(bytes) {
+    const llave = crypto.getRandomValues(new Uint8Array(64)), iv = crypto.getRandomValues(new Uint8Array(16));
+    const kAes = await crypto.subtle.importKey('raw', llave.slice(0, 32), 'AES-CBC', false, ['encrypt']);
+    const datos = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv }, kAes, bytes));
+    const firmado = new Uint8Array(16 + datos.length);
+    firmado.set(iv); firmado.set(datos, 16);
+    const kMac = await crypto.subtle.importKey('raw', llave.slice(32, 64), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', kMac, firmado));
+    const archivo = new Uint8Array(48 + datos.length);
+    archivo.set(iv); archivo.set(mac, 16); archivo.set(datos, 48);
+    return { k: aB64(llave), archivo };
+  }
+  // Lanza Error('FOTO') si el archivo no corresponde a la llave o está dañado.
+  async function abrirBytes(buf, k) {
+    const a = new Uint8Array(buf), llave = deB64(k);
+    if (a.length < 64 || llave.length !== 64) throw new Error('FOTO');
+    const iv = a.slice(0, 16), mac = a.slice(16, 48), datos = a.slice(48);
+    const firmado = new Uint8Array(16 + datos.length);
+    firmado.set(iv); firmado.set(datos, 16);
+    const kMac = await crypto.subtle.importKey('raw', llave.slice(32, 64), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    if (!(await crypto.subtle.verify('HMAC', kMac, mac, firmado))) throw new Error('FOTO');
+    const kAes = await crypto.subtle.importKey('raw', llave.slice(0, 32), 'AES-CBC', false, ['decrypt']);
+    return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, kAes, datos));
+  }
+
   // Saca el sobre del texto de datos/base.js.
   function sobreDe(texto) {
     const m = /window\.BASE_CIFRADA\s*=\s*(\{[\s\S]*\})\s*;/.exec(texto);
@@ -76,5 +103,5 @@ const Cifrado = (() => {
     try { sessionStorage.removeItem(NOMBRE); localStorage.removeItem(NOMBRE); } catch (e) { /* sin almacenamiento */ }
   }
 
-  return { derivar, abrir, cerrar, sobreDe, recordar, recordadas, olvidar };
+  return { derivar, abrir, cerrar, cerrarBytes, abrirBytes, sobreDe, recordar, recordadas, olvidar };
 })();

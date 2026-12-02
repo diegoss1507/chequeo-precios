@@ -67,6 +67,25 @@ tienda se ve el último precio de cada producto y la semana en que se capturó, 
   rutero. Una tienda nueva del rutero no aparece en el mapa hasta que tenga ubicación.
 - Si se agrega una tienda, darle una ubicación aproximada con `abrir` / `guardar` y dejar el 1 al final.
 
+## Las fichas de calidad-precio
+
+La sección «Calidad-precio» (`js/calidad.js`) muestra fichas que comparan un producto nuestro con el de la
+competencia: foto de cada lado, precio de cada lado, calificación opcional de 1 a 5 y una frase que resume la
+comparación. El usuario las arma en la página; los chats no las alimentan.
+
+- Las fichas viven en `calidad` de la base. `cargar`, `abrir` y `guardar` las conservan porque leen y escriben la
+  base completa; no hay que tocarlas en una carga de chats.
+- Cada foto es un archivo `datos/fotos/<id>.bin`, cifrado con una llave propia de 64 bytes que va en la ficha
+  (`fotos[].k`). Formato: IV (16) + HMAC-SHA256 (32) + AES-256-CBC. Como la llave va dentro de la base, cambiar la
+  clave de acceso no deja fotos sin abrir. Nunca subir una foto sin cifrar.
+- Con la página conectada a GitHub, guardar una ficha hace un commit por foto y otro por la base. Sin conexión, el
+  usuario entrega `base.js` y los `.bin`: revisar la base con `estado -Base`, copiarla a `datos/base.js`, copiar
+  los `.bin` a `datos/fotos/` y publicar (`publicar` hace `git add -A`).
+- Quitar una ficha la saca de la base; sus `.bin` se quedan en el repositorio. Se pueden borrar a mano los que ya
+  no aparezcan en ninguna ficha.
+- El precio de nuestro producto sale de `propio.precio` o, si viene vacío, de la última captura de ese código (en
+  la tienda de la ficha si tiene siglas).
+
 ## Corregir datos a mano (guía, rutero, remitentes, una captura)
 
 `base.ps1 abrir` deja `privado/base.json` legible; se edita y `base.ps1 guardar` lo cifra de vuelta.
@@ -77,6 +96,7 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
 - `ruteroHistorial`: lista de `{ "hasta": "AAAA-MM-DD", "filas": [...] }` con los ruteros anteriores.
 - `analisis`: lista de `{ "desde", "hasta", "relevante": [...], "pasos": [...] }`, el resumen escrito de cada periodo reportado.
 - `ubicaciones`: `siglas → [latitud, longitud, 1 si es aproximada]`, para el mapa.
+- `calidad`: lista de fichas `{ "id", "codigo", "siglas", "fecha", "propio": { "precio", "estrellas" }, "rival": { "cadena", "producto", "precio", "estrellas" }, "fotos": [{ "id", "k", "lado", "kb" }], "nota" }`.
 - `precios`: fecha, hora, siglas, promotor, código, menudeo, mayoreo, texto original, nota de la carga.
 - `visitas`: fecha, siglas, promotor, entrada, salida, fotos antes, fotos después, precios capturados, precios OK, agotados, sin etiqueta, nota.
 - `faltantes`: fecha, hora, siglas, promotor, tipo (`AGOTADO`, `SIN ETIQUETA`, `REPORTE`), código, texto original, análisis, categoría.
@@ -91,7 +111,7 @@ Los nombres de promotor deben ser idénticos a los del rutero.
 - `herramientas/base.ps1`: lector del formato de seis pasos, mezcla sin duplicar, cifrado. **Solo ASCII**
   (PowerShell 5.1 lee mal los acentos sin BOM): los textos con acento van como `U('...ó...')`.
 - `js/calculo.js`: reglas (rango, vigente = última captura de la semana, corte, cumplimiento). `js/app.js`: pantallas.
-  `js/cifrado.js`: abre la base con WebCrypto; debe coincidir con el cifrado de `base.ps1`.
+  `js/cifrado.js`: abre la base con WebCrypto; debe coincidir con el cifrado de `base.ps1`. También cifra y abre las fotos.
 - Probar sin tocar la base real: `-Base privado\prueba.js -Clave <clave de prueba> -Json privado\prueba.json`
   y abrir `http://localhost:8765/?prueba=1` (servidor: configuración `chequeo-precios` de `.claude/launch.json`).
   Hay dos chats de ejemplo en `privado/prueba/` (formato Android y iPhone).
