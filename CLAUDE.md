@@ -101,6 +101,8 @@ La sección «Llaves» (`js/llaves.js`) lista cada llave o clave con su vencimie
 | Clave de acceso de la página | Claude, **solo cuando el usuario lo pide en esa conversación**: `base.ps1 clave -Nueva auto` (genera una sin mostrarla; queda en `privado/clave.txt` y la anterior en `privado/clave-anterior.txt`), luego `publicar`. Decirle dónde quedó, no escribirla en el chat. Al cambiarla todos necesitan la nueva. |
 
 - `base.ps1 llaves` imprime el registro con los días que faltan (sin secretos).
+- **Con una sola llave de GitHub basta** para todo lo que la página guarda (rutero, mapa, calidad-precio y este
+  registro). El usuario la llama «la del rutero». Si pregunta si necesita otra para otra sección: no.
 - El navegador no puede leer de GitHub la fecha en que vence una llave; la escribe el usuario al pegarla.
 - Una llave de GitHub vale para todo un repositorio; no se puede limitar a una carpeta ni a una pestaña. Por
   eso la llave de la página no se comparte con nadie más. (En diciembre de 2026 se construyó y se retiró, a
@@ -125,7 +127,8 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
 - `remitentes`: nombre con que aparece en WhatsApp (mayúsculas, sin acentos) → promotor del rutero.
 - `config.inicio`: primer día de captura; las visitas programadas no cuentan antes. `config.lideres`: líderes de equipo (no tienen rutero).
 - `config.llaves`: registro de llaves, lista de `{ "id", "tipo", "nombre", "creada", "vence", "renovaciones": [], "retirada" }`
-  (`tipo`: `acceso` o `github-pagina`; fecha vacía = no vence / no retirada).
+  (`tipo`: `acceso` o `github-pagina`; fecha vacía = no vence / no retirada; `vence` = `"?"` = fecha todavía sin
+  anotar; `"suelta": 1` = anotada a mano y aún sin ligar a un dispositivo: el que se conecte la toma).
 
 Los nombres de promotor deben ser idénticos a los del rutero.
 

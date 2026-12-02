@@ -693,7 +693,7 @@
 
   function abrirConectar() {
     const gh = GH.leer(), repo = (gh || {}).repo || GH.repoDeLaPagina() || (Entorno.PRUEBA ? 'prueba/pagina' : '');
-    const anotada = gh && gh.id ? Llaves.registro(estado.db).find(l => l.id === gh.id) : null, hoy = Calculo.hoy();
+    const anotada = gh && gh.id ? Llaves.registro(estado.db).find(l => l.id === gh.id) : Llaves.suelta(estado.db), hoy = Calculo.hoy();
     abrirDialogo(`<form data-form="gh-guardar" class="dlg-form">
       <h2>${gh ? 'Renovar la llave de este dispositivo' : 'Conectar la página con GitHub'}</h2>
       <p>${gh ? 'Para cuando la llave está por vencer o venció. En GitHub abre la llave, pulsa «Regenerate token» y pega aquí la nueva; también sirve crear una desde cero con estos pasos.'
@@ -801,10 +801,12 @@
     try {
       await GH.probar(repo, token);
       // Anotar la llave en el registro es también la prueba de que puede escribir.
-      const id = (anterior && anterior.id) || Entorno.idAzar('d').slice(0, 9);
+      // Si el registro ya trae una llave anotada a mano y sin dispositivo, es esta: se toma en vez de crear otra fila.
+      const suelta = anterior && anterior.id ? null : Llaves.suelta(estado.db);
+      const id = (anterior && anterior.id) || (suelta && suelta.id) || Entorno.idAzar('d').slice(0, 9);
       GH.guardar({ repo, token, id });
       est.textContent = 'Anotando la llave en el registro…';
-      try { await aplicarEnBase(db => { Llaves.anotar(db, { id, tipo: 'github-pagina', nombre: nombreLlave, vence }, Calculo.hoy(), !!(anterior && anterior.id)); }, 'github', 'Registra una llave desde la pagina'); }
+      try { await aplicarEnBase(db => { const e = Llaves.anotar(db, { id, tipo: 'github-pagina', nombre: nombreLlave, vence }, Calculo.hoy(), !!(anterior && anterior.id)); delete e.suelta; }, 'github', 'Registra una llave desde la pagina'); }
       catch (e) { if (anterior) GH.guardar(anterior); else GH.quitar(); throw e; }
       if (estado.rut) abrirGuardar();
       else { estado.aviso = 'Llave guardada en este dispositivo y anotada en el registro. Ya puedes guardar desde aquí.'; dlg().close(); pintar(false); }

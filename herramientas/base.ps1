@@ -1197,12 +1197,13 @@ switch ($Accion.ToLowerInvariant()) {
     $lista = @()
     if ($null -ne $cfg -and $cfg.ContainsKey('llaves') -and $null -ne $cfg['llaves']) { $lista = @($cfg['llaves']) }
     Write-Host "Registro de llaves al $($hoy.ToString('yyyy-MM-dd', $Inv)) (base actualizada: $($db['actualizado']))"
-    $vencidas = 0; $pronto = 0; $activas = 0
+    $vencidas = 0; $pronto = 0; $activas = 0; $sinfecha = 0
     foreach ($l in $lista) {
       if ([string]$l['retirada']) { continue }
       $activas++
       $v = [string]$l['vence']
       $cuando = 'no vence'; $nota = ''
+      if ($v -eq '?') { $cuando = 'FECHA SIN ANOTAR'; $sinfecha++ }
       if ($v -match '^\d{4}-\d{2}-\d{2}$') {
         $dias = ([datetime]::ParseExact($v, 'yyyy-MM-dd', $Inv) - $hoy).Days
         $cuando = "vence $v"
@@ -1213,7 +1214,7 @@ switch ($Accion.ToLowerInvariant()) {
       Write-Host ("  [{0}] {1} | {2} | {3} {4}" -f [string]$l['tipo'], [string]$l['nombre'], [string]$l['id'], $cuando, $nota)
     }
     if ($activas -eq 0) { Write-Host '  (sin llaves registradas todavia)' }
-    Write-Host "RESUMEN: activas=$activas vencidas=$vencidas pronto=$pronto"
+    Write-Host "RESUMEN: activas=$activas vencidas=$vencidas pronto=$pronto sinfecha=$sinfecha"
   }
   'abrir' {
     Sincronizar
