@@ -14,6 +14,7 @@ se abren en el navegador de quien tiene la clave; en este repositorio no hay nin
 | Productos | Los productos de la guía con su rango, el precio más bajo y más alto capturado y en qué tiendas se salen. |
 | Cumplimiento | Visitas del rutero contra lo capturado, por promotor y visita por visita. |
 | Faltantes y reportes | Agotados y sin etiqueta por producto y por tienda; aparte, los reportes de tienda. |
+| Mapa | Las tiendas sobre el mapa, con su código y un color según sus precios. Al abrir una tienda se ve el precio de cada producto y la semana en que se capturó. |
 | Rutero | Qué tiendas visita cada promotor y qué días. Se edita a mano aquí mismo. |
 | Presentación | Reporte para el cliente en láminas: trabajo de acomodo, precios dentro y fuera de margen, faltantes y lo más relevante, con fotos de evidencia. |
 | Base de datos | Bitácora de cargas, todas las capturas, la guía y el rutero, con búsqueda y descarga en CSV. |

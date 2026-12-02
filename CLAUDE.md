@@ -53,6 +53,20 @@ promotores. Se presenta en la propia página o se imprime a PDF (una lámina por
   Los números de las frases deben salir de la página (periodo exacto), no de memoria.
   Ejemplo de cómo se aplicó: `privado/analisis-20261130.json` (reglas por texto + resumen del periodo).
 
+## El mapa de precios
+
+La sección «Mapa» (`js/mapa.js`) pone cada tienda sobre un mapa (Leaflet y teselas de OpenStreetMap, que se
+cargan de internet al abrir la pestaña) con sus siglas. El color sale del precio: con un producto elegido,
+contra el margen de la guía (verde dentro, rojos arriba, azules abajo; si el producto no tiene margen, de más
+barato a más caro); con «Todos los productos», por la parte de productos fuera de margen. Al abrir una
+tienda se ve el último precio de cada producto y la semana en que se capturó, con las semanas anteriores.
+
+- Las ubicaciones están en `ubicaciones` de la base: `siglas → [latitud, longitud, 1 si es aproximada]`.
+  Las puso Claude **por localidad, no por dirección** (`privado/ubicaciones-20261201.json`); el usuario las
+  corrige en la página («Corregir ubicación»: clic en el mapa o pegar coordenadas) y se guardan igual que el
+  rutero. Una tienda nueva del rutero no aparece en el mapa hasta que tenga ubicación.
+- Si se agrega una tienda, darle una ubicación aproximada con `abrir` / `guardar` y dejar el 1 al final.
+
 ## Corregir datos a mano (guía, rutero, remitentes, una captura)
 
 `base.ps1 abrir` deja `privado/base.json` legible; se edita y `base.ps1 guardar` lo cifra de vuelta.
@@ -62,6 +76,7 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
 - `rutero`: siglas, tienda, equipo, promotor, días (`L MA MI J V S D` separados por espacio). Sin promotor = tienda sin ruta.
 - `ruteroHistorial`: lista de `{ "hasta": "AAAA-MM-DD", "filas": [...] }` con los ruteros anteriores.
 - `analisis`: lista de `{ "desde", "hasta", "relevante": [...], "pasos": [...] }`, el resumen escrito de cada periodo reportado.
+- `ubicaciones`: `siglas → [latitud, longitud, 1 si es aproximada]`, para el mapa.
 - `precios`: fecha, hora, siglas, promotor, código, menudeo, mayoreo, texto original, nota de la carga.
 - `visitas`: fecha, siglas, promotor, entrada, salida, fotos antes, fotos después, precios capturados, precios OK, agotados, sin etiqueta, nota.
 - `faltantes`: fecha, hora, siglas, promotor, tipo (`AGOTADO`, `SIN ETIQUETA`, `REPORTE`), código, texto original, análisis, categoría.

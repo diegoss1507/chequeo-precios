@@ -99,7 +99,7 @@
     aviso: '',      // mensaje que se muestra una vez arriba del rutero
     llaves: null, sobre: null,
   };
-  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['rutero', 'Rutero'], ['presentacion', 'Presentación'], ['base', 'Base de datos']];
+  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['mapa', 'Mapa'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['rutero', 'Rutero'], ['presentacion', 'Presentación'], ['base', 'Base de datos']];
 
   function contexto() {
     const S = estado.S;
@@ -701,6 +701,27 @@
     </form>`);
   }
 
+  // Aplica un cambio a la base y lo guarda: 'github' lo publica con la llave; cualquier otra vía descarga
+  // el base.js ya cifrado. Deja la página trabajando con la base nueva. Lanza Error con una clave de ERRORES.
+  async function aplicarEnBase(aplicar, via, commit) {
+    let res;
+    if (via === 'github') res = await GH.publicar(aplicar, commit);
+    else {
+      const db = JSON.parse(JSON.stringify(estado.db));
+      aplicar(db);
+      const nuevo = await Cifrado.cerrar(db, estado.sobre, estado.llaves);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([nuevo.texto], { type: 'text/javascript' }));
+      a.download = 'base.js';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      res = { db, sobre: nuevo.sobre };
+    }
+    estado.db = res.db; estado.sobre = res.sobre; window.BASE_CIFRADA = res.sobre;
+    estado.B = Calculo.preparar(res.db);
+    estado.S = Calculo.semana(estado.B, estado.lunes);
+  }
+
   async function guardarRutero(form, via) {
     const d = new FormData(form), modo = d.get('modo'), desde = d.get('desde');
     const est = $('.dlg-estado', form), botones = form.querySelectorAll('button');
@@ -719,22 +740,7 @@
     botones.forEach(b => { b.disabled = true; });
     est.textContent = via === 'github' ? 'Guardando en GitHub…' : 'Preparando el archivo…';
     try {
-      let res;
-      if (via === 'github') res = await GH.publicar(aplicar, 'Actualiza el rutero desde la pagina');
-      else {
-        const db = JSON.parse(JSON.stringify(estado.db));
-        aplicar(db);
-        const nuevo = await Cifrado.cerrar(db, estado.sobre, estado.llaves);
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([nuevo.texto], { type: 'text/javascript' }));
-        a.download = 'base.js';
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        res = { db, sobre: nuevo.sobre };
-      }
-      estado.db = res.db; estado.sobre = res.sobre; window.BASE_CIFRADA = res.sobre;
-      estado.B = Calculo.preparar(res.db);
-      estado.S = Calculo.semana(estado.B, estado.lunes);
+      await aplicarEnBase(aplicar, via, 'Actualiza el rutero desde la pagina');
       estado.rut = null;
       estado.aviso = via === 'github' ? 'Rutero guardado y publicado. Los demás lo verán en uno o dos minutos; si recargas antes, todavía sale el anterior.'
         : 'Se descargó base.js con el rutero nuevo. Mientras ese archivo no se publique en la carpeta datos, al recargar la página verás el rutero anterior.';
@@ -803,7 +809,9 @@
   }
 
   // ------------------------------------------------------------ pintar y eventos
-  const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, presentacion: () => Presentacion.html({ db: estado.db, B: estado.B }), base: vBase };
+  const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, presentacion: () => Presentacion.html({ db: estado.db, B: estado.B }),
+    mapa: () => Mapa.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza ubicaciones de tiendas desde la pagina'), conectado: () => !!GH.leer(), conectar: abrirConectar, dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES }),
+    base: vBase };
 
   function pintar(arriba) {
     const B = estado.B;
@@ -812,9 +820,10 @@
     $('#semana').innerHTML = `<button type="button" data-accion="semana" data-paso="1" ${i >= B.semanas.length - 1 ? 'disabled' : ''} aria-label="Semana anterior">‹</button>
       <select id="sel-semana" aria-label="Semana que se muestra">${B.semanas.map(l => `<option value="${l}" ${l === estado.lunes ? 'selected' : ''}>${rangoSemana(l)}</option>`).join('')}</select>
       <button type="button" data-accion="semana" data-paso="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Semana siguiente">›</button>`;
-    $('#semana').hidden = ['base', 'rutero', 'presentacion'].includes(estado.vista);
+    $('#semana').hidden = ['base', 'rutero', 'presentacion', 'mapa'].includes(estado.vista);
     $('#vista').innerHTML = PINTAR[estado.vista]();
     if (estado.vista === 'presentacion') Presentacion.montar();
+    if (estado.vista === 'mapa') Mapa.montar();
     $('#pie').textContent = B.actualizado ? `Base actualizada el ${momento(B.actualizado)}.` : '';
     document.title = `${VISTAS.find(v => v[0] === estado.vista)[1]} – Chequeo de precios`;
     if (arriba) window.scrollTo(0, 0);
@@ -874,7 +883,7 @@
   });
   document.addEventListener('submit', ev => {
     const f = ev.target, tipo = f.dataset && f.dataset.form;
-    if (!tipo) return;
+    if (!tipo || !/^(rt|gh)-/.test(tipo)) return;   // los demás formularios los atiende su propio módulo
     ev.preventDefault();
     if (tipo === 'rt-guardar') { guardarRutero(f, ev.submitter && ev.submitter.value === 'github' ? 'github' : 'archivo'); return; }
     if (tipo === 'gh-guardar') { guardarLlave(f); return; }
