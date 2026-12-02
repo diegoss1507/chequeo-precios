@@ -7,8 +7,12 @@
 #   base.ps1 estado                             cuenta lo que hay en la base
 #   base.ps1 abrir                              deja una copia legible en privado\base.json
 #   base.ps1 guardar                            cifra privado\base.json y lo deja como la base
-#   base.ps1 clave [-Nueva <clave>]             cambia la clave de la pagina
+#   base.ps1 clave [-Nueva <clave> | -Nueva auto]   cambia la clave de la pagina ("auto" genera una y no la muestra)
+#   base.ps1 llaves                             lista el registro de llaves con sus vencimientos (sin secretos)
 #   base.ps1 publicar                           sube los cambios a GitHub
+#
+# Si el buzon de promotores esta activo (config.buzon), cada vez que se guarda la base se vuelve a escribir
+# el archivo de promotores junto a ella (datos\buzon.js), porque lleva productos, tiendas y promotores.
 #
 # Opciones de prueba:  -Base <otra base.js>  -Clave <otra clave>  -Json <otra copia legible>
 #                      -Ignorados <archivo>  escribe ahi los mensajes con texto que la carga no uso
@@ -38,6 +42,9 @@ $RutaJson = Join-Path $Privado 'base.json'
 if ($Json) { $RutaJson = $Json }
 $script:Sal = $null
 $script:BaseReal = -not $PSBoundParameters.ContainsKey('Base')
+# Archivo de promotores: junto a la base. datos\base.js -> datos\buzon.js; otra base (pruebas) -> <nombre>-buzon.js
+$RutaBuzon = Join-Path (Split-Path -Parent $Base) 'buzon.js'
+if ([IO.Path]::GetFileName($Base) -ine 'base.js') { $RutaBuzon = Join-Path (Split-Path -Parent $Base) ([IO.Path]::GetFileNameWithoutExtension($Base) + '-buzon.js') }
 
 # La pagina puede guardar el rutero directo en GitHub. Antes de tocar la base real se trae lo publicado,
 # para no pisar un cambio hecho desde la pagina.
@@ -119,8 +126,6 @@ function AJson($o) {
 # PBKDF2-SHA256 -> 64 bytes: 32 para AES-256-CBC y 32 para HMAC-SHA256 (cifrar y luego firmar).
 # La pagina (js/cifrado.js) hace lo mismo con WebCrypto.
 
-$Palabras = 'arroz', 'avena', 'trigo', 'maiz', 'chile', 'pasa', 'nuez', 'canela', 'frijol', 'lenteja', 'alpiste', 'girasol', 'garbanza', 'jamaica', 'tamarindo', 'almendra', 'ciruela', 'arandano', 'piloncillo', 'granel', 'costal', 'bascula', 'anaquel', 'etiqueta', 'bodega', 'tienda', 'rutero', 'semilla', 'morita', 'guajillo', 'pasilla', 'puya', 'ancho', 'pinto', 'bayo', 'negro', 'peruano', 'palomero', 'bulto', 'pieza', 'kilo', 'precio', 'mayoreo', 'menudeo', 'zorro', 'abeto', 'milagro', 'morelos', 'sinaloa', 'tradicion', 'cosecha', 'molino', 'granero', 'silo', 'surco', 'milpa', 'mazorca', 'espiga', 'vaina', 'cascara', 'harina', 'salvado', 'comal', 'metate'
-
 function Azar([int]$n) {
   $b = New-Object byte[] $n
   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
@@ -129,12 +134,17 @@ function Azar([int]$n) {
   return , $b
 }
 
+# Clave al azar: 20 caracteres en cinco grupos (unos 99 bits), sin letras ni cifras que se confundan.
+# La base cifrada es publica y cualquiera puede probar claves contra ella sin limite de intentos, asi que la
+# clave tiene que ser larga.
 function NuevaClave {
-  $b = Azar 8
-  $p = @()
-  for ($i = 0; $i -lt 4; $i++) { $p += $Palabras[$b[$i] % 64] }
-  $n = ([BitConverter]::ToUInt32($b, 4) % 9000) + 1000
-  return (($p -join '-') + '-' + $n)
+  $abc = 'abcdefghjkmnpqrstuvwxyz23456789'
+  $s = New-Object Text.StringBuilder
+  while ($s.Length -lt 20) {
+    foreach ($x in (Azar 40)) { if ($x -lt 248 -and $s.Length -lt 20) { [void]$s.Append($abc[$x % 31]) } }
+  }
+  $t = $s.ToString()
+  return (($t.Substring(0, 4), $t.Substring(4, 4), $t.Substring(8, 4), $t.Substring(12, 4), $t.Substring(16, 4)) -join '-')
 }
 
 function LeerClave {
@@ -229,13 +239,10 @@ function Recontar($db) {
   }
 }
 
-function GuardarBase($db) {
-  $ahora = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss', $Inv)
-  $db['actualizado'] = $ahora
-  Recontar $db
-  $plano = Comprimir ($Utf8.GetBytes((AJson $db)))
-  if ($null -eq $script:Sal) { $script:Sal = Azar 16 }
-  $ll = Derivar (LeerClave) $script:Sal $ITER
+# El sobre cifrado (el mismo formato para la base y para el archivo de promotores): comprime, cifra y firma
+# un texto JSON con llaves ya derivadas (64 bytes).
+function Sobre([byte[]]$ll, [string]$salB64, [int]$iter, [string]$json, [string]$ahora) {
+  $plano = Comprimir ($Utf8.GetBytes($json))
   $aes = [System.Security.Cryptography.Aes]::Create()
   $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
   $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
@@ -245,13 +252,102 @@ function GuardarBase($db) {
   $datos = $aes.CreateEncryptor().TransformFinalBlock($plano, 0, $plano.Length)
   $aes.Dispose()
   $mac = Firma (Sub $ll 32 32) $iv $datos
-  $sobre = '{"v":1,"kdf":"PBKDF2-SHA256","cifrado":"AES-256-CBC+HMAC-SHA256","compresion":"gzip","iter":' + $ITER +
-  ',"sal":"' + [Convert]::ToBase64String($script:Sal) + '","iv":"' + [Convert]::ToBase64String($iv) +
+  return '{"v":1,"kdf":"PBKDF2-SHA256","cifrado":"AES-256-CBC+HMAC-SHA256","compresion":"gzip","iter":' + $iter +
+  ',"sal":"' + $salB64 + '","iv":"' + [Convert]::ToBase64String($iv) +
   '","mac":"' + [Convert]::ToBase64String($mac) + '","actualizado":"' + $ahora +
   '","datos":"' + [Convert]::ToBase64String($datos) + '"}'
+}
+
+# La clave de acceso en el registro de llaves (config.llaves): se anota si falta; con $renueva se agrega la
+# fecha de hoy a sus renovaciones. El registro guarda solo nombres y fechas.
+function RegistroAcceso($db, [bool]$renueva) {
+  $cfg = $db['config']
+  if ($null -eq $cfg) { return }
+  $hoy = (Get-Date).ToString('yyyy-MM-dd', $Inv)
+  $lista = New-Object Collections.ArrayList
+  if ($cfg.ContainsKey('llaves') -and $null -ne $cfg['llaves']) { foreach ($x in $cfg['llaves']) { [void]$lista.Add($x) } }
+  $e = $null
+  foreach ($x in $lista) { if ([string]$x['id'] -eq 'acceso') { $e = $x } }
+  if ($null -eq $e) {
+    $creada = $hoy
+    if ($script:BaseReal -and -not $renueva -and (Test-Path -LiteralPath $RutaClave)) { $creada = (Get-Item -LiteralPath $RutaClave).LastWriteTime.ToString('yyyy-MM-dd', $Inv) }
+    $e = New-Object 'Collections.Generic.Dictionary[string,object]'
+    $e['id'] = 'acceso'; $e['tipo'] = 'acceso'; $e['nombre'] = ('Clave de acceso de la p' + [char]0xE1 + 'gina')
+    $e['creada'] = $creada; $e['vence'] = ''; $e['renovaciones'] = @(); $e['retirada'] = ''
+    [void]$lista.Add($e)
+  }
+  elseif ($renueva) { $e['renovaciones'] = @($e['renovaciones']) + $hoy }
+  $cfg['llaves'] = $lista.ToArray()
+}
+
+# El archivo de la pagina de promotores. Debe armar lo mismo que Buzon.armarArchivo en js/buzon.js:
+# a donde enviar, con que llave, la llave publica y las listas de productos, tiendas y rutas. Sin precios.
+function EscribirBuzon($db, [string]$ahora) {
+  $cfg = $db['config']
+  if ($null -eq $cfg -or -not $cfg.ContainsKey('buzon') -or $null -eq $cfg['buzon']) { return }
+  $b = $cfg['buzon']
+  $orden = [StringComparer]::Ordinal
+  $tiendas = New-Object 'Collections.Generic.SortedDictionary[string,string]' $orden
+  $rutas = New-Object 'Collections.Generic.SortedDictionary[string,object]' $orden
+  foreach ($r in $db['rutero']) {
+    $sig = [string]$r[0]
+    if (-not $sig) { continue }
+    if (-not $tiendas.ContainsKey($sig) -or -not $tiendas[$sig]) { $tiendas[$sig] = [string]$r[1] }
+    $prom = [string]$r[3]
+    if ($prom) {
+      if (-not $rutas.ContainsKey($prom)) { $rutas[$prom] = New-Object Collections.Generic.List[string] }
+      if (-not $rutas[$prom].Contains($sig)) { $rutas[$prom].Add($sig) }
+    }
+  }
+  if ($cfg.ContainsKey('lideres') -and $null -ne $cfg['lideres']) {
+    foreach ($l in $cfg['lideres']) { if ($l -is [string] -and $l -and -not $rutas.ContainsKey($l)) { $rutas[$l] = New-Object Collections.Generic.List[string] } }
+  }
+  $rama = [string]$b['rama']
+  if (-not $rama) { $rama = 'main' }
+  $sb = New-Object Text.StringBuilder
+  [void]$sb.Append('{"v":1,"repo":').Append((JCadena ([string]$b['repo']))).Append(',"rama":').Append((JCadena $rama))
+  [void]$sb.Append(',"token":').Append((JCadena ([string]$b['token']))).Append(',"pub":').Append((JCadena ([string]$b['pub']))).Append(',"productos":[')
+  $i = 0
+  foreach ($g in $db['guia']) {
+    if ($i -gt 0) { [void]$sb.Append(',') }
+    $i++
+    [void]$sb.Append('[').Append((JCadena ([string]$g[0]))).Append(',').Append((JCadena ([string]$g[3]))).Append(',').Append((JCadena ([string]$g[4]))).Append(',').Append((JCadena ([string]$g[1]))).Append(']')
+  }
+  [void]$sb.Append('],"tiendas":[')
+  $i = 0
+  foreach ($k in $tiendas.Keys) {
+    if ($i -gt 0) { [void]$sb.Append(',') }
+    $i++
+    [void]$sb.Append('[').Append((JCadena $k)).Append(',').Append((JCadena ([string]$tiendas[$k]))).Append(']')
+  }
+  [void]$sb.Append('],"rutas":[')
+  $i = 0
+  foreach ($k in $rutas.Keys) {
+    if ($i -gt 0) { [void]$sb.Append(',') }
+    $i++
+    $sigs = @($rutas[$k] | ForEach-Object { JCadena $_ }) -join ','
+    [void]$sb.Append('[').Append((JCadena $k)).Append(',[').Append($sigs).Append(']]')
+  }
+  [void]$sb.Append('],"actualizado":"').Append($ahora).Append('"}')
+  $ll = [Convert]::FromBase64String([string]$b['llaves'])
+  if ($ll.Length -ne 64) { throw 'config.buzon.llaves no tiene 64 bytes: el archivo de promotores no se puede escribir.' }
+  $sobre = Sobre $ll ([string]$b['sal']) ([int]$b['iter']) $sb.ToString() $ahora
+  $txt = "// Archivo cifrado de la pagina de promotores. La escribe herramientas/base.ps1 o la propia pagina; no se edita a mano.`nwindow.BUZON_CIFRADO = $sobre;`n"
+  [IO.File]::WriteAllText($RutaBuzon, $txt, $Utf8)
+}
+
+function GuardarBase($db) {
+  $ahora = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss', $Inv)
+  $db['actualizado'] = $ahora
+  Recontar $db
+  RegistroAcceso $db $false
+  if ($null -eq $script:Sal) { $script:Sal = Azar 16 }
+  $ll = Derivar (LeerClave) $script:Sal $ITER
+  $sobre = Sobre $ll ([Convert]::ToBase64String($script:Sal)) $ITER (AJson $db) $ahora
   $txt = "// Base de datos cifrada del chequeo de precios. La escribe herramientas/base.ps1; no se edita a mano.`nwindow.BASE_CIFRADA = $sobre;`n"
   New-Item -ItemType Directory -Force (Split-Path -Parent $Base) | Out-Null
   [IO.File]::WriteAllText($Base, $txt, $Utf8)
+  EscribirBuzon $db $ahora
 }
 
 # ---------------------------------------------------------------- Texto
@@ -1151,6 +1247,39 @@ switch ($Accion.ToLowerInvariant()) {
     Write-Host "Cargas: $(@($db['bitacora']).Count)"
     foreach ($b in $db['bitacora']) { Write-Host "  $($b[0])  $($b[1])  $($b[2]) a $($b[3])  +$($b[4]) precios, +$($b[5]) visitas, +$($b[6]) faltantes" }
     foreach ($k in @($db['remitentes'].Keys)) { Write-Host "  Remitente: $k = $($db['remitentes'][$k])" }
+    $cfg = $db['config']
+    if ($null -ne $cfg -and $cfg.ContainsKey('buzon') -and $null -ne $cfg['buzon']) { Write-Host "Buzon de promotores: activo ($($cfg['buzon']['repo'])). Archivo de promotores: $RutaBuzon" }
+    else { Write-Host 'Buzon de promotores: no activo.' }
+    if ($null -ne $cfg -and $cfg.ContainsKey('llaves') -and $null -ne $cfg['llaves']) { Write-Host "Registro de llaves: $(@($cfg['llaves']).Count) (ver con: base.ps1 llaves)" }
+  }
+  'llaves' {
+    # Lo que lee la tarea programada de los lunes. Solo nombres y fechas: nunca imprime una llave ni la clave.
+    Sincronizar
+    $db = AbrirBase
+    try { [Console]::OutputEncoding = $Utf8 } catch { }
+    $hoy = (Get-Date).Date
+    $cfg = $db['config']
+    $lista = @()
+    if ($null -ne $cfg -and $cfg.ContainsKey('llaves') -and $null -ne $cfg['llaves']) { $lista = @($cfg['llaves']) }
+    Write-Host "Registro de llaves al $($hoy.ToString('yyyy-MM-dd', $Inv)) (base actualizada: $($db['actualizado']))"
+    $vencidas = 0; $pronto = 0; $activas = 0
+    foreach ($l in $lista) {
+      if ([string]$l['retirada']) { continue }
+      $activas++
+      $v = [string]$l['vence']
+      $cuando = 'no vence'; $nota = ''
+      if ($v -match '^\d{4}-\d{2}-\d{2}$') {
+        $dias = ([datetime]::ParseExact($v, 'yyyy-MM-dd', $Inv) - $hoy).Days
+        $cuando = "vence $v"
+        if ($dias -lt 0) { $nota = "VENCIDA hace $(-$dias) dias"; $vencidas++ }
+        elseif ($dias -le 30) { $nota = "VENCE PRONTO: faltan $dias dias"; $pronto++ }
+        else { $nota = "faltan $dias dias" }
+      }
+      Write-Host ("  [{0}] {1} | {2} | {3} {4}" -f [string]$l['tipo'], [string]$l['nombre'], [string]$l['id'], $cuando, $nota)
+    }
+    if ($activas -eq 0) { Write-Host '  (sin llaves registradas todavia)' }
+    if ($null -ne $cfg -and $cfg.ContainsKey('buzon') -and $null -ne $cfg['buzon']) { Write-Host "Buzon de promotores: activo ($($cfg['buzon']['repo']))" } else { Write-Host 'Buzon de promotores: no activo' }
+    Write-Host "RESUMEN: activas=$activas vencidas=$vencidas pronto=$pronto"
   }
   'abrir' {
     Sincronizar
@@ -1171,15 +1300,23 @@ switch ($Accion.ToLowerInvariant()) {
   'clave' {
     Sincronizar
     $db = AbrirBase
-    if (-not $Nueva) { $Nueva = Read-Host 'Clave nueva (minimo 12 caracteres)' }
+    if (-not $Nueva) { $Nueva = Read-Host 'Clave nueva (minimo 12 caracteres), o "auto" para generar una' }
     $Nueva = $Nueva.Trim()
+    if ($Nueva -eq 'auto') { $Nueva = NuevaClave }
     if ($Nueva.Length -lt 12) { throw 'La clave debe tener al menos 12 caracteres.' }
     New-Item -ItemType Directory -Force $Privado | Out-Null
-    [IO.File]::WriteAllText($RutaClave, $Nueva, $Utf8)
-    $Clave = $null
+    if ($script:BaseReal) {
+      # la clave anterior se conserva por si hay que volver atras antes de publicar
+      if (Test-Path -LiteralPath $RutaClave) { Copy-Item -LiteralPath $RutaClave -Destination (Join-Path $Privado 'clave-anterior.txt') -Force }
+      [IO.File]::WriteAllText($RutaClave, $Nueva, $Utf8)
+      $Clave = $null
+    }
+    else { $Clave = $Nueva }
     $script:Sal = $null
+    RegistroAcceso $db $true
     GuardarBase $db
-    Write-Host 'Clave cambiada. Falta publicar (base.ps1 publicar) y avisar a las areas.'
+    if ($script:BaseReal) { Write-Host 'Clave cambiada. La nueva esta en privado\clave.txt (la anterior, en privado\clave-anterior.txt). Falta publicar (base.ps1 publicar) y avisar a quienes usan la pagina.' }
+    else { Write-Host 'Clave de la base de prueba cambiada (no se toco privado\clave.txt).' }
   }
   'publicar' {
     git -C $Raiz add -A
@@ -1189,6 +1326,6 @@ switch ($Accion.ToLowerInvariant()) {
   default {
     Write-Host 'Uso:'
     Write-Host '  base.ps1 cargar <chat.zip> [otro.zip ...]'
-    Write-Host '  base.ps1 estado | abrir | guardar | clave | publicar'
+    Write-Host '  base.ps1 estado | abrir | guardar | clave | llaves | publicar'
   }
 }

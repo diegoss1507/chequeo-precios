@@ -19,6 +19,7 @@ se abren en el navegador de quien tiene la clave; en este repositorio no hay nin
 | Rutero | Qué tiendas visita cada promotor y qué días. Se edita a mano aquí mismo. |
 | Presentación | Reporte para el cliente en láminas: trabajo de acomodo, precios dentro y fuera de margen, faltantes y lo más relevante, con fotos de evidencia. |
 | Base de datos | Bitácora de cargas, todas las capturas, la guía y el rutero, con búsqueda y descarga en CSV. |
+| Llaves | Cada llave o clave que hace funcionar la página: para qué sirve, cuándo vence y cómo se repone. Aquí se activa el buzón de promotores. |
 
 ## Cómo se actualiza
 
@@ -60,6 +61,40 @@ Las fotos se reducen y se cifran en el navegador antes de salir. Con la página 
 publicar» sube las fotos y la base. Sin conexión, «Descargar archivos» entrega `base.js` y un archivo `.bin` por
 foto: la base va en `datos/` y las fotos en `datos/fotos/`, y luego se publica.
 
+## Que los promotores envíen comparativas desde su teléfono
+
+En «Llaves» se activa el **buzón de promotores**. Hace falta un segundo repositorio, privado, que solo sirve de
+buzón, y una llave de GitHub que alcance **únicamente** ese repositorio (la página rechaza una llave que
+también pueda escribir en el repositorio de la página). Al activarlo, la página entrega un enlace:
+
+- Ese enlace se comparte con los promotores. Lo abren en su teléfono, eligen su nombre, la tienda y el
+  producto, toman la foto, escriben la cadena y el precio del competidor, y envían.
+- Lo enviado aparece solo en «Calidad-precio», con quién lo envió y cuándo. Ahí mismo se corrige o se quita.
+- Quien tiene el enlace no ve nada de la página ni puede cambiarla: lo que recibe solo alcanza el buzón.
+- Con mala señal, el envío queda guardado en el teléfono y se manda al volver a abrir la página con señal.
+
+Las fotos y los datos salen del teléfono ya cifrados; solo quien abre la página con la clave de acceso los
+puede leer. Para dejar fuera a alguien que ya tiene el enlace, «Cortar el acceso anterior» cambia el enlace
+y pide una llave del buzón nueva: las dos cosas, porque el enlace viejo trae la llave vieja.
+
+## Llaves y vencimientos
+
+La sección «Llaves» guarda el nombre y la fecha de vencimiento de cada llave (nunca la llave) y avisa cuando a
+una le faltan 30 días o menos:
+
+| Llave | Vence | Quién la repone |
+| --- | --- | --- |
+| Llave de GitHub de cada dispositivo que guarda | La fecha elegida al crearla | El dueño de la cuenta de GitHub, con «Renovar» |
+| Llave de GitHub del buzón | La fecha elegida al crearla | El dueño de la cuenta; el enlace de promotores no cambia |
+| Enlace de promotores | No vence | Con «Cortar el acceso anterior» |
+| Clave de acceso | No vence | En la computadora donde se cargan los chats (más abajo) |
+
+Para ver el registro desde esa computadora:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File herramientas\base.ps1 llaves
+```
+
 ## Presentar el reporte al cliente
 
 En «Presentación» se eligen las fechas que se reportan y las láminas se arman solas. Las fotos de evidencia
@@ -75,6 +110,8 @@ Las fotos y los textos corregidos se guardan solo en el navegador donde se hicie
 - `index.html`, `css/`, `js/`: la página. No necesita instalación ni servidor propio.
 - `datos/base.js`: la base de datos madre, cifrada (AES-256 con clave derivada por PBKDF2 y firma HMAC).
 - `datos/fotos/`: las fotos de las fichas de calidad-precio, cifradas una por una. La llave de cada foto va dentro de la base.
+- `datos/buzon.js`: lo que necesita la página de promotores para enviar, cifrado con la clave que viaja en su enlace.
+- `promotores/`: la página que usan los promotores en su teléfono.
 - `herramientas/base.ps1`: lee los chats, mantiene la base y cambia la clave. Funciona con el PowerShell que trae Windows.
 - `herramientas/servidor.ps1`: para ver la página en esta computadora antes de publicarla.
 - `privado/`: clave, chats y copias sin cifrar. **No se sube** (está en `.gitignore`).
@@ -84,8 +121,9 @@ Las fotos y los textos corregidos se guardan solo en el navegador donde se hicie
 La clave vive en `privado/clave.txt`. Para cambiarla:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File herramientas\base.ps1 clave
+powershell -ExecutionPolicy Bypass -File herramientas\base.ps1 clave -Nueva auto
 ```
 
-Después hay que publicar y avisar a quienes usan la página. Cambiar la clave protege las versiones nuevas
+Genera una clave nueva sin mostrarla y la deja en `privado/clave.txt` (la anterior queda en
+`privado/clave-anterior.txt`). Después hay que publicar y avisar a quienes usan la página. Cambiar la clave protege las versiones nuevas
 de la base; las versiones anteriores que ya se publicaron siguen abriéndose con la clave anterior.

@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<!-- Segunda barrera: aunque un texto ajeno llegara a pintarse sin escapar, el navegador no corre código que no sea de la página. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/; font-src https://fonts.gstatic.com; img-src 'self' blob: data: https://tile.openstreetmap.org https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light">
 <title>Chequeo de precios</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -47,10 +50,12 @@
 
 <noscript><p style="padding:2rem">Esta página necesita JavaScript para abrir los datos.</p></noscript>
 <script src="js/cifrado.js"></script>
+<script src="js/buzon.js"></script>
 <script src="js/calculo.js"></script>
 <script src="js/presentacion.js"></script>
 <script src="js/mapa.js"></script>
 <script src="js/calidad.js"></script>
+<script src="js/llaves.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
