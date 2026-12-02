@@ -11,9 +11,6 @@
 #   base.ps1 llaves                             lista el registro de llaves con sus vencimientos (sin secretos)
 #   base.ps1 publicar                           sube los cambios a GitHub
 #
-# Si el buzon de promotores esta activo (config.buzon), cada vez que se guarda la base se vuelve a escribir
-# el archivo de promotores junto a ella (datos\buzon.js), porque lleva productos, tiendas y promotores.
-#
 # Opciones de prueba:  -Base <otra base.js>  -Clave <otra clave>  -Json <otra copia legible>
 #                      -Ignorados <archivo>  escribe ahi los mensajes con texto que la carga no uso
 param(
@@ -42,9 +39,6 @@ $RutaJson = Join-Path $Privado 'base.json'
 if ($Json) { $RutaJson = $Json }
 $script:Sal = $null
 $script:BaseReal = -not $PSBoundParameters.ContainsKey('Base')
-# Archivo de promotores: junto a la base. datos\base.js -> datos\buzon.js; otra base (pruebas) -> <nombre>-buzon.js
-$RutaBuzon = Join-Path (Split-Path -Parent $Base) 'buzon.js'
-if ([IO.Path]::GetFileName($Base) -ine 'base.js') { $RutaBuzon = Join-Path (Split-Path -Parent $Base) ([IO.Path]::GetFileNameWithoutExtension($Base) + '-buzon.js') }
 
 # La pagina puede guardar el rutero directo en GitHub. Antes de tocar la base real se trae lo publicado,
 # para no pisar un cambio hecho desde la pagina.
@@ -280,62 +274,6 @@ function RegistroAcceso($db, [bool]$renueva) {
   $cfg['llaves'] = $lista.ToArray()
 }
 
-# El archivo de la pagina de promotores. Debe armar lo mismo que Buzon.armarArchivo en js/buzon.js:
-# a donde enviar, con que llave, la llave publica y las listas de productos, tiendas y rutas. Sin precios.
-function EscribirBuzon($db, [string]$ahora) {
-  $cfg = $db['config']
-  if ($null -eq $cfg -or -not $cfg.ContainsKey('buzon') -or $null -eq $cfg['buzon']) { return }
-  $b = $cfg['buzon']
-  $orden = [StringComparer]::Ordinal
-  $tiendas = New-Object 'Collections.Generic.SortedDictionary[string,string]' $orden
-  $rutas = New-Object 'Collections.Generic.SortedDictionary[string,object]' $orden
-  foreach ($r in $db['rutero']) {
-    $sig = [string]$r[0]
-    if (-not $sig) { continue }
-    if (-not $tiendas.ContainsKey($sig) -or -not $tiendas[$sig]) { $tiendas[$sig] = [string]$r[1] }
-    $prom = [string]$r[3]
-    if ($prom) {
-      if (-not $rutas.ContainsKey($prom)) { $rutas[$prom] = New-Object Collections.Generic.List[string] }
-      if (-not $rutas[$prom].Contains($sig)) { $rutas[$prom].Add($sig) }
-    }
-  }
-  if ($cfg.ContainsKey('lideres') -and $null -ne $cfg['lideres']) {
-    foreach ($l in $cfg['lideres']) { if ($l -is [string] -and $l -and -not $rutas.ContainsKey($l)) { $rutas[$l] = New-Object Collections.Generic.List[string] } }
-  }
-  $rama = [string]$b['rama']
-  if (-not $rama) { $rama = 'main' }
-  $sb = New-Object Text.StringBuilder
-  [void]$sb.Append('{"v":1,"repo":').Append((JCadena ([string]$b['repo']))).Append(',"rama":').Append((JCadena $rama))
-  [void]$sb.Append(',"token":').Append((JCadena ([string]$b['token']))).Append(',"pub":').Append((JCadena ([string]$b['pub']))).Append(',"productos":[')
-  $i = 0
-  foreach ($g in $db['guia']) {
-    if ($i -gt 0) { [void]$sb.Append(',') }
-    $i++
-    [void]$sb.Append('[').Append((JCadena ([string]$g[0]))).Append(',').Append((JCadena ([string]$g[3]))).Append(',').Append((JCadena ([string]$g[4]))).Append(',').Append((JCadena ([string]$g[1]))).Append(']')
-  }
-  [void]$sb.Append('],"tiendas":[')
-  $i = 0
-  foreach ($k in $tiendas.Keys) {
-    if ($i -gt 0) { [void]$sb.Append(',') }
-    $i++
-    [void]$sb.Append('[').Append((JCadena $k)).Append(',').Append((JCadena ([string]$tiendas[$k]))).Append(']')
-  }
-  [void]$sb.Append('],"rutas":[')
-  $i = 0
-  foreach ($k in $rutas.Keys) {
-    if ($i -gt 0) { [void]$sb.Append(',') }
-    $i++
-    $sigs = @($rutas[$k] | ForEach-Object { JCadena $_ }) -join ','
-    [void]$sb.Append('[').Append((JCadena $k)).Append(',[').Append($sigs).Append(']]')
-  }
-  [void]$sb.Append('],"actualizado":"').Append($ahora).Append('"}')
-  $ll = [Convert]::FromBase64String([string]$b['llaves'])
-  if ($ll.Length -ne 64) { throw 'config.buzon.llaves no tiene 64 bytes: el archivo de promotores no se puede escribir.' }
-  $sobre = Sobre $ll ([string]$b['sal']) ([int]$b['iter']) $sb.ToString() $ahora
-  $txt = "// Archivo cifrado de la pagina de promotores. La escribe herramientas/base.ps1 o la propia pagina; no se edita a mano.`nwindow.BUZON_CIFRADO = $sobre;`n"
-  [IO.File]::WriteAllText($RutaBuzon, $txt, $Utf8)
-}
-
 function GuardarBase($db) {
   $ahora = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss', $Inv)
   $db['actualizado'] = $ahora
@@ -347,7 +285,6 @@ function GuardarBase($db) {
   $txt = "// Base de datos cifrada del chequeo de precios. La escribe herramientas/base.ps1; no se edita a mano.`nwindow.BASE_CIFRADA = $sobre;`n"
   New-Item -ItemType Directory -Force (Split-Path -Parent $Base) | Out-Null
   [IO.File]::WriteAllText($Base, $txt, $Utf8)
-  EscribirBuzon $db $ahora
 }
 
 # ---------------------------------------------------------------- Texto
@@ -1248,8 +1185,6 @@ switch ($Accion.ToLowerInvariant()) {
     foreach ($b in $db['bitacora']) { Write-Host "  $($b[0])  $($b[1])  $($b[2]) a $($b[3])  +$($b[4]) precios, +$($b[5]) visitas, +$($b[6]) faltantes" }
     foreach ($k in @($db['remitentes'].Keys)) { Write-Host "  Remitente: $k = $($db['remitentes'][$k])" }
     $cfg = $db['config']
-    if ($null -ne $cfg -and $cfg.ContainsKey('buzon') -and $null -ne $cfg['buzon']) { Write-Host "Buzon de promotores: activo ($($cfg['buzon']['repo'])). Archivo de promotores: $RutaBuzon" }
-    else { Write-Host 'Buzon de promotores: no activo.' }
     if ($null -ne $cfg -and $cfg.ContainsKey('llaves') -and $null -ne $cfg['llaves']) { Write-Host "Registro de llaves: $(@($cfg['llaves']).Count) (ver con: base.ps1 llaves)" }
   }
   'llaves' {
@@ -1278,7 +1213,6 @@ switch ($Accion.ToLowerInvariant()) {
       Write-Host ("  [{0}] {1} | {2} | {3} {4}" -f [string]$l['tipo'], [string]$l['nombre'], [string]$l['id'], $cuando, $nota)
     }
     if ($activas -eq 0) { Write-Host '  (sin llaves registradas todavia)' }
-    if ($null -ne $cfg -and $cfg.ContainsKey('buzon') -and $null -ne $cfg['buzon']) { Write-Host "Buzon de promotores: activo ($($cfg['buzon']['repo']))" } else { Write-Host 'Buzon de promotores: no activo' }
     Write-Host "RESUMEN: activas=$activas vencidas=$vencidas pronto=$pronto"
   }
   'abrir' {

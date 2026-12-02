@@ -1,9 +1,9 @@
 # Servidor local para ver la pagina antes de publicarla: http://localhost:8765/
 # Solo atiende a esta computadora. Con ?prueba=1 la pagina abre privado\prueba.js (base de ejemplo).
 #
-# Tambien imita lo minimo de la API de GitHub bajo /api-prueba/ para probar el guardado directo y el
-# buzon de promotores sin tocar GitHub. Solo ASCII en este archivo.
-#   Repositorios: prueba/pagina (publico; sus datos son privado\prueba.js, privado\prueba-buzon.js y
+# Tambien imita lo minimo de la API de GitHub bajo /api-prueba/ para probar el guardado directo de la
+# pagina (rutero, mapa, fichas, registro de llaves) sin tocar GitHub. Solo ASCII en este archivo.
+#   Repositorios: prueba/pagina (publico; sus datos son privado\prueba.js y
 #                 privado\prueba-fotos\) y cualquier carpeta de privado\api-prueba\<usuario>\<repo>\ (privados).
 #   Llaves:       privado\api-prueba\_llaves.json  { "llave": { "usuario/repo": "rw" | "r" }, "otra": { "vencida": true } }
 #   Fallas:       privado\api-prueba\_falla.txt, una por renglon y se gastan al usarse:
@@ -54,7 +54,6 @@ function ArchivoRepo([string]$repo, [string]$carpeta, [string]$ruta) {
   if ($ruta -notmatch '^[A-Za-z0-9_./-]+$' -or $ruta.Contains('..') -or $ruta.StartsWith('/') -or $ruta.StartsWith('_')) { return $null }
   if ($repo -eq 'prueba/pagina') {
     if ($ruta -eq 'datos/base.js') { return (Join-Path $privado 'prueba.js') }
-    if ($ruta -eq 'datos/buzon.js') { return (Join-Path $privado 'prueba-buzon.js') }
     if ($ruta -match '^datos/fotos/([A-Za-z0-9_.-]+)$') { return (Join-Path (Join-Path $privado 'prueba-fotos') $Matches[1]) }
   }
   return (Join-Path $carpeta ($ruta.Replace('/', '\')))

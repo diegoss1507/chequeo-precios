@@ -33,8 +33,8 @@ mismo; vive solo en su navegador) o descargando un `base.js` ya cifrado. Consecu
   antes de tocar la base real. No dejar pasar tiempo entre `abrir` y `guardar`.
 - Si el usuario entrega un `base.js` descargado de la página: revisarlo con
   `base.ps1 estado -Base <ese archivo>`, copiarlo a `datos/base.js` y publicar.
-- Nunca pedir ni escribir la llave de GitHub del usuario; la pone él en la página. Tampoco la del buzón.
-- `datos/buzon.js` también puede cambiar en GitHub sin pasar por aquí (la página lo publica).
+- Nunca pedir ni escribir la llave de GitHub del usuario; la pone él en la página. Si pega una en el chat, no
+  usarla ni repetirla: pedirle que la borre o la regenere en GitHub.
 
 ## La presentación para el cliente
 
@@ -87,47 +87,22 @@ comparación. El usuario las arma en la página; los chats no las alimentan.
 - El precio de nuestro producto sale de `propio.precio` o, si viene vacío, de la última captura de ese código (en
   la tienda de la ficha si tiene siglas).
 
-## El buzón de promotores
-
-Los promotores envían comparativas de calidad-precio desde su teléfono con la página `promotores/` y aparecen
-solas en Calidad-precio, sin revisión previa (así lo pidió el usuario). Diseño completo y razones:
-`privado/diseno-buzon-20261202.md`.
-
-- Lo que envían va a **otro repositorio** (el buzón, privado). La llave de GitHub que llega a los promotores
-  solo alcanza ese repositorio: una llave de GitHub no se puede limitar a una carpeta ni a una pestaña. Nunca
-  proponer compartir la llave del repositorio de la página.
-- El usuario comparte un enlace `…/promotores/#k=<clave de promotores>`. Esa clave abre `datos/buzon.js` (mismo
-  sobre cifrado que la base, variable `BUZON_CIFRADO`), que trae el repositorio y la llave del buzón, la llave
-  pública y las listas de productos, tiendas y promotores. Sin precios.
-- Cada envío es `envios/<fecha>_<id>.bin` (la ficha, sellada con RSA-OAEP: solo la abre quien tiene la llave
-  privada, que va en la base) más `fotos/<id>.bin` por foto (formato de siempre). `js/buzon.js` valida todo lo
-  que llega (`Buzon.validar`) y las pantallas lo escapan: es contenido ajeno.
-- En la base: `config.buzon` = `{ repo, rama, token, clave, sal, iter, llaves, priv, pub }`. **Son secretos**:
-  después de `abrir`, `privado/base.json` los tiene legibles. No imprimirlos, no copiarlos fuera de `privado/`,
-  no pegarlos en el chat.
-- `datos/buzon.js` se vuelve a escribir cuando cambian el rutero o la guía: lo hace la página al guardar el
-  rutero y `base.ps1` cada vez que guarda la base (`EscribirBuzon`, que debe armar lo mismo que
-  `Buzon.armarArchivo`). `publicar` lo sube con lo demás.
-- Editar en la página una ficha enviada por un promotor la guarda en `calidad` con el mismo `id` (manda la base);
-  sus fotos siguen en el buzón (`fotos[].b = 1`). Quitar borra el envío y sus fotos del buzón.
-- Cambiar el enlace no deja fuera a nadie por sí solo: el `buzon.js` anterior queda en el historial público y
-  trae la llave. Por eso «Cortar el acceso anterior» exige una llave del buzón nueva y comprueba que la
-  anterior ya no funcione.
-
-## El centro de llaves
+## El registro de llaves
 
 La sección «Llaves» (`js/llaves.js`) lista cada llave o clave con su vencimiento. El registro es
 `config.llaves`: solo nombres y fechas, nunca una llave.
 
 | Llave | Quién la repone |
 | --- | --- |
-| Llaves de GitHub (la de cada dispositivo y la del buzón) | **Solo el usuario**: GitHub pide su contraseña y muestra la llave una vez. La pega en la página con su fecha. Claude no las crea, no las ve y no las pide. |
-| Enlace de promotores | El usuario, con un botón de la página. |
+| Llave de GitHub de un dispositivo (para guardar desde la página) | **Solo el usuario**: GitHub pide su contraseña y muestra la llave una vez. La pega en la página con su fecha. Claude no las crea, no las ve y no las pide. |
 | Clave de acceso de la página | Claude, **solo cuando el usuario lo pide en esa conversación**: `base.ps1 clave -Nueva auto` (genera una sin mostrarla; queda en `privado/clave.txt` y la anterior en `privado/clave-anterior.txt`), luego `publicar`. Decirle dónde quedó, no escribirla en el chat. Al cambiarla todos necesitan la nueva. |
 
-- `base.ps1 llaves` imprime el registro con los días que faltan (sin secretos). Es lo que usa la tarea
-  programada de los lunes, que solo avisa: no renueva nada por su cuenta.
+- `base.ps1 llaves` imprime el registro con los días que faltan (sin secretos).
 - El navegador no puede leer de GitHub la fecha en que vence una llave; la escribe el usuario al pegarla.
+- Una llave de GitHub vale para todo un repositorio; no se puede limitar a una carpeta ni a una pestaña. Por
+  eso la llave de la página no se comparte con nadie más. (En diciembre de 2026 se construyó y se retiró, a
+  pedido del usuario, un «buzón» para que los promotores enviaran fotos a un repositorio aparte: está en el
+  historial, commit `869f4eb`, y su diseño en `privado/diseno-buzon-20261202.md`.)
 
 ## Corregir datos a mano (guía, rutero, remitentes, una captura)
 
@@ -147,8 +122,7 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
 - `remitentes`: nombre con que aparece en WhatsApp (mayúsculas, sin acentos) → promotor del rutero.
 - `config.inicio`: primer día de captura; las visitas programadas no cuentan antes. `config.lideres`: líderes de equipo (no tienen rutero).
 - `config.llaves`: registro de llaves, lista de `{ "id", "tipo", "nombre", "creada", "vence", "renovaciones": [], "retirada" }`
-  (`tipo`: `acceso`, `github-pagina`, `github-buzon`, `enlace-promotores`; fecha vacía = no vence / no retirada).
-- `config.buzon`: el buzón de promotores (secretos; ver arriba). Si no existe, el buzón está desactivado.
+  (`tipo`: `acceso` o `github-pagina`; fecha vacía = no vence / no retirada).
 
 Los nombres de promotor deben ser idénticos a los del rutero.
 
@@ -158,19 +132,17 @@ Los nombres de promotor deben ser idénticos a los del rutero.
   (PowerShell 5.1 lee mal los acentos sin BOM): los textos con acento van como `U('...ó...')`.
 - `js/calculo.js`: reglas (rango, vigente = última captura de la semana, corte, cumplimiento). `js/app.js`: pantallas.
   `js/cifrado.js`: abre la base con WebCrypto; debe coincidir con el cifrado de `base.ps1`. También cifra y abre las fotos.
-- `js/buzon.js`: lo que comparten la página y `promotores/` (hablar con GitHub, sellar y validar envíos).
-  `js/promotores.js` + `promotores/`: la página de los promotores, con su service worker (`sw.js`) para abrir sin
-  señal y su cola de envíos pendientes en el teléfono. `js/llaves.js`: sección «Llaves».
-- `index.html` y `promotores/index.html` llevan una política de contenido (CSP). Si se agrega un script, una
-  hoja de estilos o un servicio de otro dominio, hay que sumarlo ahí o el navegador lo bloquea.
+- `js/entorno.js`: dónde están los datos y con quién habla la página (lo real, o lo de prueba en `localhost`).
+  `js/llaves.js`: sección «Llaves».
+- `index.html` lleva una política de contenido (CSP). Si se agrega un script, una hoja de estilos o un servicio
+  de otro dominio, hay que sumarlo ahí o el navegador lo bloquea.
 - Probar sin tocar la base real: `-Base privado\prueba.js -Clave <clave de prueba> -Json privado\prueba.json`
   y abrir `http://localhost:8765/?prueba=1` (servidor: configuración `chequeo-precios` de `.claude/launch.json`).
   Hay dos chats de ejemplo en `privado/prueba/` (formato Android y iPhone).
-- Probar el guardado directo y el buzón sin GitHub: con `?prueba=1` en `localhost` las páginas hablan con la
-  imitación de la API que trae `herramientas/servidor.ps1` (`/api-prueba/`; repositorios `prueba/pagina` y
-  `prueba/buzon`, llaves de mentira en `privado/api-prueba/_llaves.json`). Las pruebas automáticas están en
-  `http://localhost:8765/privado/prueba/pruebas.html?prueba=1` y deben pasar todas antes de publicar un cambio
-  en `js/cifrado.js` o `js/buzon.js`. Contra GitHub real solo se prueba con el usuario.
+- Probar el guardado directo sin GitHub: con `?prueba=1` en `localhost` la página habla con la imitación de la
+  API que trae `herramientas/servidor.ps1` (`/api-prueba/`; repositorio `prueba/pagina`, llaves de mentira en
+  `privado/api-prueba/_llaves.json`, por ejemplo `llave-pagina`). Contra GitHub real el guardado directo nunca
+  se ha probado: la primera vez se hace con el usuario.
 - Al escribir archivos con las herramientas de Claude, un escape Unicode (barra invertida, u y cuatro cifras) puede quedar convertido en el
   carácter real: en `.ps1` usar `[char]0xE1`, y en `.js` `String.fromCharCode` para los caracteres de control.
 

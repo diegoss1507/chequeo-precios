@@ -612,7 +612,7 @@
     cab(token) { return { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }; },
     async probar(repo, token) {
       let r;
-      try { r = await fetch(Buzon.API + '/repos/' + repo, { headers: this.cab(token), cache: 'no-store' }); } catch (e) { throw new Error('RED'); }
+      try { r = await fetch(Entorno.API + '/repos/' + repo, { headers: this.cab(token), cache: 'no-store' }); } catch (e) { throw new Error('RED'); }
       if (r.status === 401) throw new Error('LLAVE');
       if (r.status === 403 || r.status === 404) throw new Error('REPO');
       if (!r.ok) throw new Error('RED');
@@ -621,7 +621,7 @@
     // que se haya publicado mientras se editaba.
     async publicar(aplicar, mensaje) {
       const { repo, token } = this.leer();
-      const url = `${Buzon.API}/repos/${repo}/contents/datos/base.js`;
+      const url = `${Entorno.API}/repos/${repo}/contents/datos/base.js`;
       for (let intento = 0; intento < 2; intento++) {
         let r;
         try { r = await fetch(url, { headers: this.cab(token), cache: 'no-store' }); } catch (e) { throw new Error('RED'); }
@@ -652,29 +652,11 @@
       let s = '';
       for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
       let p;
-      try { p = await fetch(`${Buzon.API}/repos/${repo}/contents/${ruta}`, { method: 'PUT', headers: this.cab(token), body: JSON.stringify({ message: mensaje, content: btoa(s) }) }); } catch (e) { throw new Error('RED'); }
+      try { p = await fetch(`${Entorno.API}/repos/${repo}/contents/${ruta}`, { method: 'PUT', headers: this.cab(token), body: JSON.stringify({ message: mensaje, content: btoa(s) }) }); } catch (e) { throw new Error('RED'); }
       if (p.ok) return;
       if (p.status === 401) throw new Error('LLAVE');
       if (p.status === 403 || p.status === 404) throw new Error('PERMISO');
       throw new Error('RED');
-    },
-    // Crea o reemplaza un archivo de texto (el archivo de promotores). Toma el sha de lo publicado para reemplazarlo.
-    async publicarTexto(ruta, texto, mensaje) {
-      const { repo, token } = this.leer();
-      const url = `${Buzon.API}/repos/${repo}/contents/${ruta}`;
-      for (let intento = 0; intento < 2; intento++) {
-        let r, p;
-        try { r = await fetch(url, { headers: this.cab(token), cache: 'no-store' }); } catch (e) { throw new Error('RED'); }
-        if (r.status === 401) throw new Error('LLAVE');
-        if (!r.ok && r.status !== 404) throw new Error(r.status === 403 ? 'REPO' : 'RED');
-        const sha = r.ok ? (await r.json()).sha : undefined;
-        try { p = await fetch(url, { method: 'PUT', headers: this.cab(token), body: JSON.stringify({ message: mensaje, content: btoa(texto), sha }) }); } catch (e) { throw new Error('RED'); }
-        if (p.ok) return;
-        if (p.status === 401) throw new Error('LLAVE');
-        if (p.status === 403 || p.status === 404) throw new Error('PERMISO');
-        if (p.status !== 409 && p.status !== 422) throw new Error('RED');
-      }
-      throw new Error('CHOQUE');
     },
   };
   const ERRORES = {
@@ -685,8 +667,6 @@
     CHOQUE: 'La base cambió mientras se guardaba. Intenta de nuevo.',
     RED: 'No se pudo conectar con GitHub. Revisa la conexión e intenta de nuevo.',
     FORMATO: 'La base publicada no se pudo leer.',
-    LIMITE: 'GitHub pidió esperar: se hicieron demasiadas peticiones seguidas. Intenta de nuevo en unos minutos.',
-    BUZON: 'La base se guardó, pero no se pudo publicar el archivo de promotores. En la sección Llaves usa «Volver a publicar el archivo de promotores».',
   };
 
   const dlg = () => $('#dlg');
@@ -712,7 +692,7 @@
   }
 
   function abrirConectar() {
-    const gh = GH.leer(), repo = (gh || {}).repo || GH.repoDeLaPagina() || (Buzon.PRUEBA ? 'prueba/pagina' : '');
+    const gh = GH.leer(), repo = (gh || {}).repo || GH.repoDeLaPagina() || (Entorno.PRUEBA ? 'prueba/pagina' : '');
     const anotada = gh && gh.id ? Llaves.registro(estado.db).find(l => l.id === gh.id) : null, hoy = Calculo.hoy();
     abrirDialogo(`<form data-form="gh-guardar" class="dlg-form">
       <h2>${gh ? 'Renovar la llave de este dispositivo' : 'Conectar la página con GitHub'}</h2>
@@ -750,18 +730,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  // El archivo de la página de promotores (datos/buzon.js): lo que necesitan para enviar, cifrado con la clave
-  // de promotores. Lleva productos, tiendas y promotores, así que se vuelve a escribir cuando cambian.
-  async function publicarBuzon(db, via) {
-    const b = db.config && db.config.buzon;
-    const texto = b ? (await Cifrado.cerrar(Buzon.armarArchivo(db), { iter: b.iter, sal: b.sal }, Cifrado.deB64(b.llaves), 'BUZON_CIFRADO')).texto
-      : '// Archivo cifrado de la pagina de promotores. El buzon esta desactivado.\nwindow.BUZON_CIFRADO = null;\n';
-    if (via === 'github') await GH.publicarTexto('datos/buzon.js', texto, 'Actualiza el archivo de promotores desde la pagina');
-    else descargar('buzon.js', texto, 'text/javascript');
-  }
-
-  // opts.buzon: el cambio toca lo que lleva el archivo de promotores (rutero, guía, llave o enlace del buzón).
-  async function aplicarEnBase(aplicar, via, commit, opts = {}) {
+  async function aplicarEnBase(aplicar, via, commit) {
     let res;
     if (via === 'github') res = await GH.publicar(aplicar, commit);
     else {
@@ -774,10 +743,6 @@
     estado.db = res.db; estado.sobre = res.sobre; window.BASE_CIFRADA = res.sobre;
     estado.B = Calculo.preparar(res.db);
     estado.S = Calculo.semana(estado.B, estado.lunes);
-    if (opts.buzon) {
-      try { await publicarBuzon(res.db, via); }
-      catch (e) { throw new Error('BUZON'); }   // la base ya quedó guardada; falta solo el archivo de promotores
-    }
   }
 
   // Una foto ya cifrada: con llave va directo a GitHub; sin llave se descarga para entregarla junto con la base.
@@ -787,7 +752,6 @@
   }
 
   const idLlaveLocal = () => (GH.leer() || {}).id || '';
-  const hayBuzon = () => !!(estado.db && estado.db.config && estado.db.config.buzon);
   // Quita la llave de este dispositivo y, si se puede, lo anota en el registro.
   async function quitarLlave() {
     const id = idLlaveLocal();
@@ -813,15 +777,10 @@
     botones.forEach(b => { b.disabled = true; });
     est.textContent = via === 'github' ? 'Guardando en GitHub…' : 'Preparando el archivo…';
     try {
-      // Con buzón activo, el archivo de promotores lleva las tiendas y los promotores: se publica también.
-      const conBuzon = hayBuzon();
-      let faltoBuzon = false;
-      try { await aplicarEnBase(aplicar, via, 'Actualiza el rutero desde la pagina', { buzon: conBuzon }); }
-      catch (e) { if (e.message !== 'BUZON') throw e; faltoBuzon = true; }
+      await aplicarEnBase(aplicar, via, 'Actualiza el rutero desde la pagina');
       estado.rut = null;
-      estado.aviso = (via === 'github' ? 'Rutero guardado y publicado. Los demás lo verán en uno o dos minutos; si recargas antes, todavía sale el anterior.'
-        : `Se ${conBuzon ? 'descargaron base.js y buzon.js' : 'descargó base.js'} con el rutero nuevo. Mientras no se ${conBuzon ? 'publiquen' : 'publique'} en la carpeta datos, al recargar la página verás el rutero anterior.`)
-        + (faltoBuzon ? ' ' + ERRORES.BUZON : '');
+      estado.aviso = via === 'github' ? 'Rutero guardado y publicado. Los demás lo verán en uno o dos minutos; si recargas antes, todavía sale el anterior.'
+        : 'Se descargó base.js con el rutero nuevo. Mientras ese archivo no se publique en la carpeta datos, al recargar la página verás el rutero anterior.';
       dlg().close();
       pintar(true);
     } catch (e) {
@@ -842,7 +801,7 @@
     try {
       await GH.probar(repo, token);
       // Anotar la llave en el registro es también la prueba de que puede escribir.
-      const id = (anterior && anterior.id) || Buzon.idAzar('d').slice(0, 9);
+      const id = (anterior && anterior.id) || Entorno.idAzar('d').slice(0, 9);
       GH.guardar({ repo, token, id });
       est.textContent = 'Anotando la llave en el registro…';
       try { await aplicarEnBase(db => { Llaves.anotar(db, { id, tipo: 'github-pagina', nombre: nombreLlave, vence }, Calculo.hoy(), !!(anterior && anterior.id)); }, 'github', 'Registra una llave desde la pagina'); }
@@ -899,16 +858,14 @@
   const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, presentacion: () => Presentacion.html({ db: estado.db, B: estado.B }),
     mapa: () => Mapa.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza ubicaciones de tiendas desde la pagina'), conectado: () => !!GH.leer(), conectar: abrirConectar, dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES }),
     calidad: () => Calidad.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza comparativas de calidad-precio desde la pagina'), subirFoto,
-      conectado: () => !!GH.leer(), dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES,
-      buzon: () => (hayBuzon() ? estado.db.config.buzon : null), aviso: avisoLlaves }),
-    llaves: () => Llaves.html({ db: () => estado.db, hoy: Calculo.hoy, guardar: (aplicar, via, opts) => aplicarEnBase(aplicar, via, 'Actualiza el registro de llaves desde la pagina', opts),
+      conectado: () => !!GH.leer(), dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES, aviso: avisoLlaves }),
+    llaves: () => Llaves.html({ db: () => estado.db, hoy: Calculo.hoy, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza el registro de llaves desde la pagina'),
       conectado: () => !!GH.leer(), gh: () => GH.leer(), fijarId: id => { const g = GH.leer(); if (g) GH.guardar({ ...g, id }); },
-      repoPagina: () => (GH.leer() || {}).repo || GH.repoDeLaPagina() || (Buzon.PRUEBA ? 'prueba/pagina' : ''),
-      conectar: abrirConectar, quitarLlave, republicarBuzon: via => publicarBuzon(estado.db, via), dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES,
+      conectar: abrirConectar, quitarLlave, dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES,
       avisoApp: () => { const a = estado.aviso; estado.aviso = ''; return a; } }),
     base: vBase };
-  // Aviso de llaves por vencer para las secciones que guardan: la de este dispositivo y, con buzón, la del buzón.
-  function avisoLlaves() { const id = idLlaveLocal(); return Llaves.aviso(estado.db, Calculo.hoy(), l => (id && l.id === id) || (hayBuzon() && l.id === 'buzon')); }
+  // Aviso de llave por vencer para las secciones que guardan: la llave de GitHub de este dispositivo.
+  function avisoLlaves() { const id = idLlaveLocal(); return id ? Llaves.aviso(estado.db, Calculo.hoy(), l => l.id === id) : ''; }
 
   function pintar(arriba) {
     const B = estado.B;
@@ -1021,7 +978,7 @@
     return new Promise((ok, no) => {
       const s = document.createElement('script');
       const prueba = new URLSearchParams(location.search).has('prueba'); // base de ejemplo local; no se publica
-      s.src = (prueba ? 'privado/prueba.js' : Buzon.RUTAS.base) + '?v=' + Date.now();
+      s.src = (prueba ? 'privado/prueba.js' : Entorno.RUTAS.base) + '?v=' + Date.now();
       s.onload = () => (window.BASE_CIFRADA ? ok(window.BASE_CIFRADA) : no(new Error('SIN BASE')));
       s.onerror = () => no(new Error('SIN BASE'));
       document.head.appendChild(s);
