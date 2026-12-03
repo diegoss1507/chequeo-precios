@@ -704,7 +704,7 @@
         <li><b>Dale permiso de escritura</b>En «Permissions», dentro de «Repository permissions», pon «Contents» en «Read and write».</li>
         <li><b>Pégala aquí</b>Pulsa «Generate token», copia la llave y pégala abajo.</li>
       </ol>
-      <label class="campo">Repositorio<input name="repo" value="${esc(repo)}" placeholder="usuario/repositorio" pattern="[^/\\s]+/[^/\\s]+" autocomplete="off" required></label>
+      <label class="campo">Repositorio<input name="repo" value="${esc(repo)}" placeholder="usuario/repositorio" pattern="[^\\s\\/]+\\/[^\\s\\/]+" autocomplete="off" required></label>
       <label class="campo">Llave de GitHub<input name="token" type="password" autocomplete="off" spellcheck="false" required></label>
       <label class="campo">Nombre de este dispositivo<input name="nombre" value="${esc(anotada ? anotada.nombre : '')}" maxlength="50" placeholder="Por ejemplo: Laptop de la oficina" autocomplete="off" required></label>
       <div class="ll-vence">

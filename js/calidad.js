@@ -22,6 +22,9 @@ const Calidad = (() => {
   let ctx = null, mensaje = '', observador = null;
   const est = { razon: 'TODAS' };
   const urls = new Map();       // id de foto -> URL lista para <img>
+  // Fichas que solo quedaron en los archivos descargados (dispositivo sin llave): se ven aquí hasta recargar,
+  // pero no están en la página. Se marcan y se avisa, para que nadie crea que ya quedaron guardadas.
+  const sinPublicar = new Set();
   const fichas = () => (Array.isArray(ctx.db().calidad) ? ctx.db().calidad : []);
 
   // ------------------------------------------------------------ cálculo
@@ -78,7 +81,7 @@ const Calidad = (() => {
     return `<article class="cp-ficha">
       <header class="cp-cab">
         <div><h3>${esc(prod)}</h3><span class="cp-meta">${esc(f.codigo)}${g ? ' · ' + nombre(g.razon) : ''}</span></div>
-        <span class="chip ${v.chip[0]}">${v.chip[1]}</span>
+        <span class="cp-chips">${sinPublicar.has(f.id) ? '<span class="chip falta">Sin publicar</span> ' : ''}<span class="chip ${v.chip[0]}">${v.chip[1]}</span></span>
       </header>
       <div class="cp-lados">
         <section class="cp-lado propio">
@@ -117,7 +120,9 @@ const Calidad = (() => {
     mensaje = '';
     const seg = `<div class="segmentos" role="group">${[['TODAS', 'Todas'], ...razones.map(r => [r, nombre(r)])].map(([v, t]) =>
       `<button type="button" data-cp="razon" data-valor="${esc(v)}" aria-pressed="${v === est.razon}">${t}</button>`).join('')}</div>`;
-    return `<header class="lema"><h1>${titulo}</h1><p>${sub}</p></header>${ctx.aviso ? ctx.aviso() : ''}${aviso}
+    const n = sinPublicar.size, una = n === 1;
+    const pendiente = n ? `<p class="ll-aviso" role="alert"><b>${una ? 'Esta comparativa todavía NO está guardada en la página.' : `${n} comparativas todavía NO están guardadas en la página.`}</b> Este dispositivo no tiene la llave conectada, así que solo ${una ? 'quedó' : 'quedaron'} en los archivos que se descargaron (base.js y las fotos .bin). Para que ${una ? 'quede guardada' : 'queden guardadas'}, esos archivos se entregan a quien publica. Si recargas la página antes, ${una ? 'dejarás de verla' : 'dejarás de verlas'}.</p>` : '';
+    return `<header class="lema"><h1>${titulo}</h1><p>${sub}</p></header>${ctx.aviso ? ctx.aviso() : ''}${aviso}${pendiente}
       <div class="cp-barra">${seg}<button type="button" class="boton grande" data-cp="nueva">Agregar comparativa</button></div>
       ${lista.length ? `<div class="cp-rejilla" id="cp-rejilla">${lista.map(ficha).join('')}</div>`
         : `<p class="vacio" id="cp-rejilla">${todas.length ? 'Ninguna comparativa de esta empresa.' : 'Agrega la primera con el botón de arriba: bastan una foto de nuestro producto, una del competidor y sus dos precios.'}</p>`}`;
@@ -211,6 +216,7 @@ const Calidad = (() => {
       </fieldset>
       <label class="campo">Nota (opcional)<input name="nota" maxlength="160" value="${esc(f.nota || '')}" autocomplete="off"></label>
       <p class="nota">Los dos precios van en la misma unidad que usa la guía para ese producto (kilo o pieza). Si el competidor vende otra presentación, convierte su precio antes de escribirlo.</p>
+      ${conectado ? '' : `<p class="ll-aviso pronto" role="note"><b>Este dispositivo no puede guardar en la página por sí solo:</b> no tiene la llave conectada. «Descargar archivos» no la guarda; deja la comparativa en archivos para que alguien los publique, y si no se publican se pierde al recargar. Para guardar directo, conecta la llave una vez.</p>`}
       <p class="dlg-estado" role="status"></p>
       <div class="dlg-botones">
         <button type="button" class="b-claro" data-accion="dlg-cerrar">Cancelar</button>
@@ -277,9 +283,11 @@ const Calidad = (() => {
         if (i >= 0) l[i] = fichaNueva; else l.push(fichaNueva);
       }, via);
       ctx.cerrarDialogo();
-      mensaje = via === 'github' ? 'Comparativa guardada y publicada. Los demás la verán en uno o dos minutos.'
-        : `Se descargaron base.js${nuevas.length ? ' y ' + plural(nuevas.length, 'foto cifrada', 'fotos cifradas') : ''}. La base va en la carpeta datos y las fotos en datos/fotos; mientras no se publiquen, al recargar no verás la ficha.`;
+      // Con llave quedó publicada; sin llave solo está en los archivos descargados y la pantalla lo dice en rojo.
+      if (via === 'github') { sinPublicar.delete(fichaNueva.id); mensaje = 'Comparativa guardada y publicada. Los demás la verán en uno o dos minutos.'; }
+      else { sinPublicar.add(fichaNueva.id); mensaje = ''; }
       refrescar();
+      window.scrollTo(0, 0);
     } catch (e) {
       estado.textContent = e.message === 'IMAGEN' ? 'Una de las fotos no se pudo leer. Prueba con JPG o PNG.' : (ctx.errores[e.message] || 'No se pudo guardar. Intenta de nuevo.');
       botones.forEach(b => { b.disabled = false; });
@@ -341,6 +349,9 @@ const Calidad = (() => {
     const via = ev.submitter && ev.submitter.value === 'github' ? 'github' : 'archivo';
     if (tipo === 'cp-guardar') guardar(f, via); else quitar(f, via);
   });
+
+  // Antes de salir o recargar con comparativas que no se publicaron, el navegador pregunta.
+  window.addEventListener('beforeunload', ev => { if (sinPublicar.size) { ev.preventDefault(); ev.returnValue = ''; } });
 
   return {
     html(c) { ctx = c; return cuerpo(); },

@@ -746,3 +746,7 @@ html.pr-fijo { overflow: hidden; }
   .ll-acciones { justify-content: flex-start; }
   .ll-acciones .enlace { min-height: 44px; }
 }
+
+/* comparativa que solo quedó en archivos descargados (dispositivo sin llave) */
+.cp-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.dlg .ll-aviso { margin-top: 14px; font-size: .92rem; }
