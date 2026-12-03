@@ -156,8 +156,8 @@ Los nombres de promotor deben ser idénticos a los del rutero.
   Hay dos chats de ejemplo en `privado/prueba/` (formato Android y iPhone).
 - Probar el guardado directo sin GitHub: con `?prueba=1` en `localhost` la página habla con la imitación de la
   API que trae `herramientas/servidor.ps1` (`/api-prueba/`; repositorio `prueba/pagina`, llaves de mentira en
-  `privado/api-prueba/_llaves.json`, por ejemplo `llave-pagina`). Contra GitHub real el guardado directo nunca
-  se ha probado: la primera vez se hace con el usuario.
+  `privado/api-prueba/_llaves.json`, por ejemplo `llave-pagina`). Contra GitHub real el guardado directo funciona
+  desde el 3-dic-2026: ese día el usuario registró su llave y guardó una comparativa con dos fotos desde la página.
 - Al escribir archivos con las herramientas de Claude, un escape Unicode (barra invertida, u y cuatro cifras) puede quedar convertido en el
   carácter real: en `.ps1` usar `[char]0xE1`, y en `.js` `String.fromCharCode` para los caracteres de control.
 
