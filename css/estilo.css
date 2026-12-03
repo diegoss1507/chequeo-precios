@@ -750,3 +750,9 @@ html.pr-fijo { overflow: hidden; }
 /* comparativa que solo quedó en archivos descargados (dispositivo sin llave) */
 .cp-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .dlg .ll-aviso { margin-top: 14px; font-size: .92rem; }
+.cp-pendiente p { margin: 0; }
+.cp-pend-botones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px !important; }
+.cp-pend-botones .boton { min-height: 40px; padding: 8px 16px; }
+.cp-pend-estado { margin-top: 8px !important; font-weight: 650; }
+.cp-pend-estado:empty { display: none; }
+.dlg-estado .enlace, .cp-pend-estado .enlace { font-weight: 650; }

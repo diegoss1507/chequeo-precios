@@ -24,7 +24,15 @@ const Calidad = (() => {
   const urls = new Map();       // id de foto -> URL lista para <img>
   // Fichas que solo quedaron en los archivos descargados (dispositivo sin llave): se ven aquí hasta recargar,
   // pero no están en la página. Se marcan y se avisa, para que nadie crea que ya quedaron guardadas.
-  const sinPublicar = new Set();
+  const sinPublicar = new Map();     // id de ficha -> la ficha
+  // Sus fotos, ya cifradas, que no se subieron: con ellas la ficha se puede publicar después sin elegirlas otra vez.
+  const fotosSinSubir = new Map();   // id de foto -> bytes cifrados
+  let errorPendiente = '';           // por qué no se pudo publicar lo pendiente (HTML ya armado)
+
+  // El texto de un error y, si el problema es la llave de este dispositivo, el botón para cambiarla ahí mismo.
+  const DE_LLAVE = ['LLAVE', 'PERMISO', 'REPO'];
+  const errorHtml = (e, extra) => esc(e.message === 'IMAGEN' ? 'Una de las fotos no se pudo leer. Prueba con JPG o PNG.' : (ctx.errores[e.message] || 'No se pudo guardar. Intenta de nuevo.'))
+    + (DE_LLAVE.includes(e.message) ? ` ${extra || ''}<button type="button" class="enlace" data-accion="gh-conectar">Cambiar la llave de este dispositivo</button>` : '');
   const fichas = () => (Array.isArray(ctx.db().calidad) ? ctx.db().calidad : []);
 
   // ------------------------------------------------------------ cálculo
@@ -121,7 +129,12 @@ const Calidad = (() => {
     const seg = `<div class="segmentos" role="group">${[['TODAS', 'Todas'], ...razones.map(r => [r, nombre(r)])].map(([v, t]) =>
       `<button type="button" data-cp="razon" data-valor="${esc(v)}" aria-pressed="${v === est.razon}">${t}</button>`).join('')}</div>`;
     const n = sinPublicar.size, una = n === 1;
-    const pendiente = n ? `<p class="ll-aviso" role="alert"><b>${una ? 'Esta comparativa todavía NO está guardada en la página.' : `${n} comparativas todavía NO están guardadas en la página.`}</b> Este dispositivo no tiene la llave conectada, así que solo ${una ? 'quedó' : 'quedaron'} en los archivos que se descargaron (base.js y las fotos .bin). Para que ${una ? 'quede guardada' : 'queden guardadas'}, esos archivos se entregan a quien publica. Si recargas la página antes, ${una ? 'dejarás de verla' : 'dejarás de verlas'}.</p>` : '';
+    const conLlave = ctx.conectado();
+    const pendiente = n ? `<div class="ll-aviso cp-pendiente" role="alert"><p><b>${una ? 'Esta comparativa todavía NO está guardada en la página.' : `${n} comparativas todavía NO están guardadas en la página.`}</b>
+        Solo ${una ? 'está' : 'están'} en esta pantalla y en los archivos que se descargaron. Si recargas o cierras la página antes de guardarla, ${una ? 'se pierde' : 'se pierden'}.</p>
+      <p class="cp-pend-botones">${conLlave ? '<button type="button" class="boton" data-cp="publicar-pendientes">Guardar ahora en la página</button> <button type="button" class="enlace" data-accion="gh-conectar">Cambiar la llave de este dispositivo</button>'
+        : '<button type="button" class="boton" data-accion="gh-conectar">Conectar la llave para guardarla</button>'}</p>
+      <p id="cp-pend-estado" class="cp-pend-estado" role="status">${errorPendiente}</p></div>` : '';
     return `<header class="lema"><h1>${titulo}</h1><p>${sub}</p></header>${ctx.aviso ? ctx.aviso() : ''}${aviso}${pendiente}
       <div class="cp-barra">${seg}<button type="button" class="boton grande" data-cp="nueva">Agregar comparativa</button></div>
       ${lista.length ? `<div class="cp-rejilla" id="cp-rejilla">${lista.map(ficha).join('')}</div>`
@@ -263,12 +276,15 @@ const Calidad = (() => {
           const c = await Cifrado.cerrarBytes(new Uint8Array(await blob.arrayBuffer()));
           const id = nuevoId();
           await ctx.subirFoto(id, c.archivo, via);
+          if (via !== 'github') fotosSinSubir.set(id, c.archivo);   // se guarda para poder publicarla después
           urls.set(id, URL.createObjectURL(blob));
           nuevas.push({ id, k: c.k, lado, kb: Math.round(c.archivo.length / 1024) });
         }
       }
       // 2. la ficha: un lado conserva sus fotos si no se eligieron otras
       const conserva = lado => (anterior && !archivos[lado].length ? (anterior.fotos || []).filter(x => x.lado === lado) : []);
+      // Si la ficha venía de «Descargar archivos», sus fotos nunca se subieron: se suben ahora.
+      if (via === 'github') await subirFotosPendientes([...conserva('propio'), ...conserva('rival')], t => { estado.textContent = t; });
       const fichaNueva = {
         id: anterior ? anterior.id : nuevoId(), codigo: g.codigo, siglas, fecha: fechaF,
         propio: { precio: pPropio, estrellas: Number(d.get('estPropio')) || null },
@@ -285,13 +301,47 @@ const Calidad = (() => {
       ctx.cerrarDialogo();
       // Con llave quedó publicada; sin llave solo está en los archivos descargados y la pantalla lo dice en rojo.
       if (via === 'github') { sinPublicar.delete(fichaNueva.id); mensaje = 'Comparativa guardada y publicada. Los demás la verán en uno o dos minutos.'; }
-      else { sinPublicar.add(fichaNueva.id); mensaje = ''; }
+      else { sinPublicar.set(fichaNueva.id, fichaNueva); mensaje = ''; }
+      errorPendiente = '';
       refrescar();
       window.scrollTo(0, 0);
     } catch (e) {
-      estado.textContent = e.message === 'IMAGEN' ? 'Una de las fotos no se pudo leer. Prueba con JPG o PNG.' : (ctx.errores[e.message] || 'No se pudo guardar. Intenta de nuevo.');
+      // Con un problema de llave, lo capturado no se pierde: «Descargar archivos» lo deja en pantalla para guardarlo después.
+      estado.innerHTML = errorHtml(e, via === 'github' ? 'Para no perder lo que capturaste, pulsa «Descargar archivos»: queda en pantalla y lo guardas en cuanto cambies la llave. ' : '');
       botones.forEach(b => { b.disabled = false; });
     }
+  }
+
+  // Sube las fotos de esas fichas que se quedaron sin subir.
+  async function subirFotosPendientes(fotos, decir) {
+    for (const x of fotos) {
+      const bytes = fotosSinSubir.get(x.id);
+      if (!bytes) continue;
+      decir('Subiendo una foto…');
+      await ctx.subirFoto(x.id, bytes, 'github');
+      fotosSinSubir.delete(x.id);
+    }
+  }
+
+  // Guarda en la página todo lo que quedó pendiente: primero las fotos y luego cada ficha.
+  async function publicarPendientes(boton) {
+    const decir = t => { const e = $('#cp-pend-estado'); if (e) e.textContent = t; };
+    if (boton) boton.disabled = true;
+    errorPendiente = '';
+    try {
+      for (const f of [...sinPublicar.values()]) {
+        await subirFotosPendientes(f.fotos || [], decir);
+        decir('Guardando en GitHub…');
+        await ctx.guardar(db => {
+          const l = Array.isArray(db.calidad) ? db.calidad : (db.calidad = []);
+          const i = l.findIndex(x => x.id === f.id);
+          if (i >= 0) l[i] = f; else l.push(f);
+        }, 'github');
+        sinPublicar.delete(f.id);
+      }
+      mensaje = 'Guardado y publicado. Los demás lo verán en uno o dos minutos.';
+    } catch (e) { errorPendiente = errorHtml(e); }
+    refrescar();
   }
 
   function dialogoQuitar(f) {
@@ -312,13 +362,25 @@ const Calidad = (() => {
     const id = form.dataset.id, estado = $('.dlg-estado', form), botones = form.querySelectorAll('button');
     botones.forEach(b => { b.disabled = true; });
     estado.textContent = via === 'github' ? 'Guardando en GitHub…' : 'Preparando la base…';
+    // Una ficha que nunca llegó a la página solo existe en esta pantalla: se quita de aquí y no hay nada que publicar.
+    const soloLocal = sinPublicar.get(id);
+    if (soloLocal) {
+      sinPublicar.delete(id);
+      for (const x of soloLocal.fotos || []) fotosSinSubir.delete(x.id);
+      ctx.quitarLocal(db => { db.calidad = (db.calidad || []).filter(x => x.id !== id); });
+      ctx.cerrarDialogo();
+      mensaje = 'Comparativa quitada. No estaba guardada en la página.';
+      errorPendiente = '';
+      refrescar();
+      return;
+    }
     try {
       await ctx.guardar(db => { db.calidad = (db.calidad || []).filter(x => x.id !== id); }, via);
       ctx.cerrarDialogo();
       mensaje = via === 'github' ? 'Comparativa quitada y publicada.' : 'Se descargó base.js sin esa comparativa. Mientras no se publique, al recargar la seguirás viendo.';
       refrescar();
     } catch (e) {
-      estado.textContent = ctx.errores[e.message] || 'No se pudo guardar. Intenta de nuevo.';
+      estado.innerHTML = errorHtml(e);
       botones.forEach(b => { b.disabled = false; });
     }
   }
@@ -340,6 +402,7 @@ const Calidad = (() => {
       case 'editar': if (f) dialogoFicha(f); break;
       case 'quitar': if (f) dialogoQuitar(f); break;
       case 'ver': ver(el.dataset.foto); break;
+      case 'publicar-pendientes': publicarPendientes(el); break;
     }
   });
   document.addEventListener('submit', ev => {
@@ -356,5 +419,12 @@ const Calidad = (() => {
   return {
     html(c) { ctx = c; return cuerpo(); },
     montar,
+    // Un guardado directo trae la base publicada y la pone en pantalla: lo que aquí sigue sin publicar se vuelve
+    // a poner encima, para que conectar o cambiar la llave (u otro guardado) no lo borre de la vista.
+    reponer(db) {
+      if (!sinPublicar.size) return;
+      const l = Array.isArray(db.calidad) ? db.calidad : (db.calidad = []);
+      for (const f of sinPublicar.values()) if (!l.some(x => x.id === f.id)) l.push(f);
+    },
   };
 })();

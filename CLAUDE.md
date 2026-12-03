@@ -85,6 +85,15 @@ comparación. El usuario las arma en la página; los chats no las alimentan.
 - Con la página conectada a GitHub, guardar una ficha hace un commit por foto y otro por la base. Sin conexión, el
   usuario entrega `base.js` y los `.bin`: revisar la base con `estado -Base`, copiarla a `datos/base.js`, copiar
   los `.bin` a `datos/fotos/` y publicar (`publicar` hace `git add -A`).
+- **Si el usuario manda las fotos y los datos por el chat** (o no logra guardar desde la página): escribir un
+  `privado/comparativa-AAAAMMDD.json` como `privado/prueba/comparativa-prueba.json` (datos y rutas de las fotos) y
+  correr `base.ps1 comparativa <ese json>`: reduce y cifra las fotos igual que la página, las deja en `datos/fotos/`
+  y agrega la ficha. Luego `publicar`. Sirven JPG y PNG (no HEIC).
+- Sin llave, o con una llave que GitHub rechaza, la página no puede guardar: la ficha queda solo en esa pantalla,
+  marcada «Sin publicar», con un aviso rojo y los botones «Guardar ahora en la página» y «Cambiar la llave de este
+  dispositivo». Si el usuario dice que algo «no se guardó», revisar `git log origin/main`: los guardados de la
+  página dejan commits («Agrega una foto de calidad-precio…», «Actualiza comparativas…»). El error «no puede
+  escribir en la página» casi siempre es una llave creada sin elegir el repositorio en «Only select repositories».
 - Quitar una ficha la saca de la base; sus `.bin` se quedan en el repositorio. Se pueden borrar a mano los que ya
   no aparezcan en ninguna ficha.
 - El precio de nuestro producto sale de `propio.precio` o, si viene vacío, de la última captura de ese código (en

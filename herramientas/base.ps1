@@ -9,6 +9,7 @@
 #   base.ps1 guardar                            cifra privado\base.json y lo deja como la base
 #   base.ps1 clave [-Nueva <clave> | -Nueva auto]   cambia la clave de la pagina ("auto" genera una y no la muestra)
 #   base.ps1 llaves                             lista el registro de llaves con sus vencimientos (sin secretos)
+#   base.ps1 comparativa <datos.json>           agrega una ficha de calidad-precio con sus fotos (ver AgregarComparativa)
 #   base.ps1 publicar                           sube los cambios a GitHub
 #
 # Opciones de prueba:  -Base <otra base.js>  -Clave <otra clave>  -Json <otra copia legible>
@@ -1171,10 +1172,170 @@ function Cargar([string[]]$rutas) {
   Write-Host "Total: $($db['precios'].Count) precios, $($db['visitas'].Count) visitas, $($db['faltantes'].Count) faltantes y reportes."
 }
 
+# ---------------------------------------------------------------- Comparativa de calidad-precio desde aqui
+# Para cuando el usuario manda las fotos y los datos por el chat en vez de capturarla en la pagina.
+# Las fotos se reducen y se cifran igual que en js/calidad.js y js/cifrado.js: lado largo de 1280, JPEG 75,
+# llave propia de 64 bytes, archivo = IV (16) + HMAC-SHA256 (32) + AES-256-CBC.
+
+# Carpeta de las fotos: datos\fotos junto a datos\base.js; para otra base (pruebas), <nombre>-fotos.
+function CarpetaFotos {
+  $dir = Split-Path -Parent $Base
+  if ([IO.Path]::GetFileName($Base) -ieq 'base.js') { return (Join-Path $dir 'fotos') }
+  return (Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($Base) + '-fotos'))
+}
+
+function IdAzar([string]$prefijo) {
+  $abc = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  $sb = New-Object Text.StringBuilder $prefijo
+  foreach ($x in (Azar 24)) { if ($x -lt 252 -and $sb.Length -lt ($prefijo.Length + 12)) { [void]$sb.Append($abc[$x % 36]) } }
+  return $sb.ToString()
+}
+
+# Reduce una foto, la cifra y la escribe en la carpeta. Devuelve su id, su llave (base64) y su peso en KB.
+function FotoCifrada([string]$ruta, [string]$carpeta) {
+  if (-not (Test-Path -LiteralPath $ruta -PathType Leaf)) { throw "No existe la foto: $ruta" }
+  Add-Type -AssemblyName System.Drawing
+  try { $img = [System.Drawing.Image]::FromFile((Resolve-Path -LiteralPath $ruta).Path) }
+  catch { throw "La foto no se pudo leer (sirven JPG y PNG): $ruta" }
+  try {
+    # el telefono guarda la foto acostada y anota como girarla
+    if ($img.PropertyIdList -contains 0x0112) {
+      $giros = @{ 2 = 'RotateNoneFlipX'; 3 = 'Rotate180FlipNone'; 4 = 'Rotate180FlipX'; 5 = 'Rotate90FlipX'; 6 = 'Rotate90FlipNone'; 7 = 'Rotate270FlipX'; 8 = 'Rotate270FlipNone' }
+      $o = [int]$img.GetPropertyItem(0x0112).Value[0]
+      if ($giros.ContainsKey($o)) { $img.RotateFlip([System.Drawing.RotateFlipType]$giros[$o]) }
+    }
+    $k = [Math]::Min(1.0, 1280.0 / [Math]::Max($img.Width, $img.Height))
+    $w = [Math]::Max(1, [int][Math]::Round($img.Width * $k))
+    $h = [Math]::Max(1, [int][Math]::Round($img.Height * $k))
+    $bmp = New-Object System.Drawing.Bitmap($w, $h)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.Clear([System.Drawing.Color]::White)
+    $g.DrawImage($img, 0, 0, $w, $h)
+    $g.Dispose()
+    $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+    $par = New-Object System.Drawing.Imaging.EncoderParameters(1)
+    $par.Param[0] = [System.Drawing.Imaging.EncoderParameter]::new([System.Drawing.Imaging.Encoder]::Quality, [long]75)
+    $ms = New-Object IO.MemoryStream
+    $bmp.Save($ms, $codec, $par)
+    $bmp.Dispose()
+    $jpg = $ms.ToArray()
+  }
+  finally { $img.Dispose() }
+  $llave = Azar 64
+  $aes = [System.Security.Cryptography.Aes]::Create()
+  $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+  $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+  $aes.Key = (Sub $llave 0 32)
+  $aes.GenerateIV()
+  $iv = $aes.IV
+  $datos = $aes.CreateEncryptor().TransformFinalBlock($jpg, 0, $jpg.Length)
+  $aes.Dispose()
+  $mac = Firma (Sub $llave 32 32) $iv $datos
+  $archivo = New-Object byte[] (48 + $datos.Length)
+  [Array]::Copy($iv, 0, $archivo, 0, 16)
+  [Array]::Copy($mac, 0, $archivo, 16, 32)
+  [Array]::Copy($datos, 0, $archivo, 48, $datos.Length)
+  $id = IdAzar 'f'
+  [IO.File]::WriteAllBytes((Join-Path $carpeta ($id + '.bin')), $archivo)
+  $r = New-Object 'Collections.Generic.Dictionary[string,object]'
+  $r['id'] = $id; $r['k'] = [Convert]::ToBase64String($llave); $r['lado'] = ''; $r['kb'] = [int][Math]::Round($archivo.Length / 1024.0)
+  $r['_px'] = "$w x $h"
+  return $r
+}
+
+function NumeroONulo($v, [string]$que) {
+  if ($null -eq $v -or [string]$v -eq '') { return $null }
+  $n = 0.0
+  if (-not [double]::TryParse(([string]$v).Replace(',', '.'), [Globalization.NumberStyles]::Float, $Inv, [ref]$n) -or $n -le 0) { throw "$que no es un numero mayor que cero." }
+  return [Math]::Round($n, 2)
+}
+
+function EstrellasONulo($v, [string]$que) {
+  if ($null -eq $v -or [string]$v -eq '') { return $null }
+  $n = 0
+  if (-not [int]::TryParse([string]$v, [ref]$n) -or $n -lt 1 -or $n -gt 5) { throw "$que debe ser un entero de 1 a 5." }
+  return $n
+}
+
+# Lee privado\<algo>.json: { "codigo", "siglas", "fecha", "propio": { "precio", "estrellas", "fotos": [rutas] },
+# "rival": { "cadena", "producto", "precio", "estrellas", "fotos": [rutas] }, "nota" } y agrega la ficha.
+function AgregarComparativa([string]$rutaJson) {
+  if (-not $rutaJson -or -not (Test-Path -LiteralPath $rutaJson -PathType Leaf)) { throw 'Uso: base.ps1 comparativa <archivo.json con los datos y las rutas de las fotos>' }
+  $c = (Ser).DeserializeObject([IO.File]::ReadAllText($rutaJson, $Utf8))
+  Sincronizar
+  $db = AbrirBase
+  $codigo = ([string]$c['codigo']).Trim()
+  $producto = $null
+  foreach ($g in $db['guia']) { if ([string]$g[0] -eq $codigo) { $producto = [string]$g[3] } }
+  if ($null -eq $producto) { throw "El codigo '$codigo' no esta en la guia." }
+  $siglas = ([string]$c['siglas']).Trim().ToUpperInvariant()
+  if ($siglas -and $siglas -notmatch '^[A-Z0-9]{3}$') { throw 'Las siglas de la tienda son tres letras o numeros.' }
+  if ($siglas) {
+    $hay = $false
+    foreach ($r in $db['rutero']) { if ([string]$r[0] -eq $siglas) { $hay = $true } }
+    if (-not $hay) { Write-Host "AVISO: las siglas $siglas no estan en el rutero." }
+  }
+  $fecha = ([string]$c['fecha']).Trim()
+  if ($fecha -notmatch '^\d{4}-\d{2}-\d{2}$') { throw 'La fecha va como AAAA-MM-DD.' }
+  $p = $c['propio']; $r = $c['rival']
+  if ($null -eq $p -or $null -eq $r) { throw 'Faltan los datos de "propio" o de "rival".' }
+  $cadena = ([string]$r['cadena']).Trim()
+  if (-not $cadena) { throw 'Falta la cadena del competidor.' }
+  $precioRival = NumeroONulo $r['precio'] 'El precio del competidor'
+  if ($null -eq $precioRival) { throw 'Falta el precio del competidor.' }
+  $precioPropio = NumeroONulo $p['precio'] 'El precio de nuestro producto'
+  $estPropio = EstrellasONulo $p['estrellas'] 'La calificacion de nuestro producto'
+  $estRival = EstrellasONulo $r['estrellas'] 'La calificacion del competidor'
+
+  $carpeta = CarpetaFotos
+  New-Item -ItemType Directory -Force $carpeta | Out-Null
+  $fotos = New-Object Collections.ArrayList
+  $resumen = @()
+  foreach ($lado in 'propio', 'rival') {
+    $lista = @()
+    if ($c[$lado].ContainsKey('fotos') -and $null -ne $c[$lado]['fotos']) { $lista = @($c[$lado]['fotos']) }
+    if ($lista.Count -gt 2) { throw 'Son hasta 2 fotos de cada lado.' }
+    foreach ($ruta in $lista) {
+      $f = FotoCifrada ([string]$ruta) $carpeta
+      $f['lado'] = $lado
+      $resumen += "$lado $($f['_px']) $($f['kb']) KB"
+      [void]$f.Remove('_px')
+      [void]$fotos.Add($f)
+    }
+  }
+  $hayPropia = $false
+  foreach ($f in $fotos) { if ($f['lado'] -eq 'propio') { $hayPropia = $true } }
+  if (-not $hayPropia) { throw 'Falta al menos una foto de nuestro producto.' }
+
+  $dp = New-Object 'Collections.Generic.Dictionary[string,object]'
+  $dp['precio'] = $precioPropio; $dp['estrellas'] = $estPropio
+  $dr = New-Object 'Collections.Generic.Dictionary[string,object]'
+  $dr['cadena'] = $cadena; $dr['producto'] = ([string]$r['producto']).Trim(); $dr['precio'] = $precioRival; $dr['estrellas'] = $estRival
+  $ficha = New-Object 'Collections.Generic.Dictionary[string,object]'
+  $ficha['id'] = IdAzar 'f'
+  $ficha['codigo'] = $codigo; $ficha['siglas'] = $siglas; $ficha['fecha'] = $fecha
+  $ficha['propio'] = $dp; $ficha['rival'] = $dr
+  $ficha['fotos'] = $fotos.ToArray()
+  $nota = ([string]$c['nota']).Trim()
+  if ($nota.Length -gt 160) { $nota = $nota.Substring(0, 160) }
+  $ficha['nota'] = $nota
+
+  $todas = New-Object Collections.ArrayList
+  if ($db.ContainsKey('calidad') -and $null -ne $db['calidad']) { foreach ($x in $db['calidad']) { [void]$todas.Add($x) } }
+  [void]$todas.Add($ficha)
+  $db['calidad'] = $todas.ToArray()
+  GuardarBase $db
+  Write-Host "Comparativa agregada: $($ficha['id']). Fotos: $($resumen -join '; ')."
+  Write-Host "Fichas de calidad-precio en la base: $($todas.Count). Fotos en: $carpeta"
+  Write-Host 'Falta publicar (base.ps1 publicar).'
+}
+
 # ---------------------------------------------------------------- Acciones
 
 switch ($Accion.ToLowerInvariant()) {
   'cargar' { Cargar $Entradas }
+  'comparativa' { AgregarComparativa $(if ($Entradas) { $Entradas[0] } else { '' }) }
   'estado' {
     $db = AbrirBase
     Write-Host "Base: $Base"

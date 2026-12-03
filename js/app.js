@@ -662,7 +662,7 @@
   const ERRORES = {
     LLAVE: 'GitHub no aceptó la llave. Puede haber vencido: conecta la página otra vez con una llave nueva.',
     REPO: 'La llave no alcanza ese repositorio. Revisa el nombre y que la llave lo incluya.',
-    PERMISO: 'La llave no tiene permiso de escritura. Debe tener «Contents» en «Read and write» para este repositorio.',
+    PERMISO: 'La llave de este dispositivo no puede escribir en la página. En GitHub esa llave debe incluir este repositorio («Only select repositories») y tener «Contents» en «Read and write».',
     CLAVE: 'La base publicada usa otra clave de acceso. Sal, vuelve a entrar con la clave nueva e intenta de nuevo.',
     CHOQUE: 'La base cambió mientras se guardaba. Intenta de nuevo.',
     RED: 'No se pudo conectar con GitHub. Revisa la conexión e intenta de nuevo.',
@@ -699,10 +699,10 @@
       <p>${gh ? 'Para cuando la llave está por vencer o venció. En GitHub abre la llave, pulsa «Regenerate token» y pega aquí la nueva; también sirve crear una desde cero con estos pasos.'
         : 'Se hace una vez en este dispositivo. Con una llave, esta página puede guardar el rutero, el mapa y las comparativas sin pasar por nadie. Quien no tenga la llave solo puede ver.'}</p>
       <ol class="pasos">
-        <li><b>Crea la llave</b>En GitHub abre <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Fine-grained tokens</a>, ponle un nombre y elige cuándo vence.</li>
-        <li><b>Limítala a este repositorio</b>En «Repository access» elige «Only select repositories» y marca el repositorio de esta página.</li>
-        <li><b>Dale permiso de escritura</b>En «Permissions», dentro de «Repository permissions», pon «Contents» en «Read and write».</li>
-        <li><b>Pégala aquí</b>Pulsa «Generate token», copia la llave y pégala abajo.</li>
+        <li><b>Crea la llave</b>Abre <a href="https://github.com/settings/personal-access-tokens/new?name=Chequeo+de+precios&amp;description=Guardar+desde+la+pagina+del+chequeo+de+precios&amp;expires_in=365&amp;contents=write" target="_blank" rel="noopener">este enlace de GitHub</a>: ya trae el nombre, un año de vigencia y el permiso de escritura.</li>
+        <li><b>Limítala a este repositorio</b>Es el paso que más se olvida y sin él la llave no puede guardar: en «Repository access» elige «Only select repositories» y marca el repositorio de esta página.</li>
+        <li><b>Revisa el permiso</b>En «Permissions» debe decir «Contents: Read and write».</li>
+        <li><b>Pégala aquí</b>Pulsa «Generate token», copia la llave y pégala abajo, con la fecha de «Expiration» que te muestra GitHub.</li>
       </ol>
       <label class="campo">Repositorio<input name="repo" value="${esc(repo)}" placeholder="usuario/repositorio" pattern="[^\\s\\/]+\\/[^\\s\\/]+" autocomplete="off" required></label>
       <label class="campo">Llave de GitHub<input name="token" type="password" autocomplete="off" spellcheck="false" required></label>
@@ -740,9 +740,19 @@
       descargar('base.js', nuevo.texto, 'text/javascript');
       res = { db, sobre: nuevo.sobre };
     }
-    estado.db = res.db; estado.sobre = res.sobre; window.BASE_CIFRADA = res.sobre;
-    estado.B = Calculo.preparar(res.db);
+    Calidad.reponer(res.db);   // las comparativas que siguen sin publicar no se van de la pantalla
+    ponerBase(res.db, res.sobre);
+  }
+  function ponerBase(db, sobre) {
+    estado.db = db; estado.sobre = sobre; window.BASE_CIFRADA = sobre;
+    estado.B = Calculo.preparar(db);
     estado.S = Calculo.semana(estado.B, estado.lunes);
+  }
+  // Cambia la base solo en esta pantalla (sin publicar ni descargar): para quitar algo que nunca llegó a la página.
+  function cambiarSoloAqui(aplicar) {
+    const db = JSON.parse(JSON.stringify(estado.db));
+    aplicar(db);
+    ponerBase(db, estado.sobre);
   }
 
   // Una foto ya cifrada: con llave va directo a GitHub; sin llave se descarga para entregarla junto con la base.
@@ -860,7 +870,7 @@
   const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, presentacion: () => Presentacion.html({ db: estado.db, B: estado.B }),
     mapa: () => Mapa.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza ubicaciones de tiendas desde la pagina'), conectado: () => !!GH.leer(), conectar: abrirConectar, dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES }),
     calidad: () => Calidad.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza comparativas de calidad-precio desde la pagina'), subirFoto,
-      conectado: () => !!GH.leer(), dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES, aviso: avisoLlaves }),
+      conectado: () => !!GH.leer(), dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES, aviso: avisoLlaves, quitarLocal: cambiarSoloAqui }),
     llaves: () => Llaves.html({ db: () => estado.db, hoy: Calculo.hoy, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza el registro de llaves desde la pagina'),
       conectado: () => !!GH.leer(), gh: () => GH.leer(), fijarId: id => { const g = GH.leer(); if (g) GH.guardar({ ...g, id }); },
       conectar: abrirConectar, quitarLlave, dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES,
