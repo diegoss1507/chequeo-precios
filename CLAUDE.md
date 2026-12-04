@@ -122,6 +122,16 @@ La sección «Llaves» (`js/llaves.js`) lista cada llave o clave con su vencimie
   pedido del usuario, un «buzón» para que los promotores enviaran fotos a un repositorio aparte: está en el
   historial, commit `869f4eb`, y su diseño en `privado/diseno-buzon-20261202.md`.)
 
+## Reporte de faltantes por razón social
+
+Cuando el usuario pide «los faltantes de Granos del País» (o de Benda, u Ossaba): `base.ps1 abrir` y luego
+`powershell -NoProfile -ExecutionPolicy Bypass -File privado\reportes\reporte-faltantes.ps1 -Razon 'GRANOS DEL PAIS' -Corte 11:39 -Pdf`
+(`-Desde` / `-Hasta` para un periodo; `-Corte` solo si el último día viene incompleto). Deja un HTML y un PDF en
+`privado/reportes/`, con las tiendas donde cada producto de esa razón social se reportó agotado, por producto y por
+tienda, sin nombres de promotores ni precios. Cuenta igual que la pestaña Faltantes (el último aviso de cada producto
+por tienda) y separa lo que seguía en la lista más reciente de la tienda de lo que ya no venía. La plantilla es
+`privado/reportes/plantilla-faltantes.html`. Se entrega el PDF; no se sube al repositorio.
+
 ## Corregir datos a mano (guía, rutero, remitentes, una captura)
 
 `base.ps1 abrir` deja `privado/base.json` legible; se edita y `base.ps1 guardar` lo cifra de vuelta.
