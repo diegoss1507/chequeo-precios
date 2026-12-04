@@ -12,6 +12,7 @@ WhatsApp; la hoja ya no se alimenta. Este repositorio es público: **ningún dat
 3. Leer los avisos que imprime: remitentes que se asignaron «por el nombre» o «por las tiendas que
    reporta», remitentes sin identificar, siglas nuevas, mensajes de PRECIOS que no se pudieron leer.
    Si algo quedó mal, corregirlo con `abrir` / `guardar` (abajo) antes de publicar.
+   Los avisos no bastan: hacer también la «Revisión de cada carga» (más abajo), primero en un ensayo.
 4. Reportes de tienda: la carga pone la categoría por palabras clave y deja el análisis vacío. Si se
    quiere el análisis en una frase, escribirlo con `abrir` / `guardar` (columna 8 de `faltantes`).
 5. `... base.ps1 publicar` (commit y push). La página se actualiza sola en uno o dos minutos.
@@ -51,8 +52,11 @@ promotores. Se presenta en la propia página o se imprime a PDF (una lámina por
   de cada uno (columna 8 de `faltantes`, una frase limpia y sin nombres) y agregar a `analisis` un elemento
   `{ "desde", "hasta", "relevante": [hasta 5 frases], "pasos": [hasta 5 frases] }`. La página usa ese texto
   cuando el periodo elegido coincide exacto; si no hay, redacta los puntos sola con los números.
-  Los números de las frases deben salir de la página (periodo exacto), no de memoria.
-  Ejemplo de cómo se aplicó: `privado/analisis-20261130.json` (reglas por texto + resumen del periodo).
+  Los números de las frases deben salir de la página (periodo exacto), no de memoria: en la copia de práctica,
+  `Calculo.periodo(Calculo.preparar(db), desde, hasta)`.
+  Ejemplo de cómo se aplicó: `privado/analisis-20261204.json` (reglas por texto + resumen de cada periodo). Se
+  escribe un resumen para todo lo cargado, otro para la semana (lunes al último día) y otro para los días nuevos.
+  Si el último día viene incompleto, decirlo en la primera frase; en la carga siguiente esos resúmenes se rehacen.
 
 ## El mapa de precios
 
@@ -135,6 +139,11 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
 - `bitacora`: fecha de carga, archivo, mensajes desde, mensajes hasta, precios, visitas, faltantes y reportes nuevos, avisos.
 - `remitentes`: nombre con que aparece en WhatsApp (mayúsculas, sin acentos) → promotor del rutero.
 - `config.inicio`: primer día de captura; las visitas programadas no cuentan antes. `config.lideres`: líderes de equipo (no tienen rutero).
+- `config.alias`: otras siglas o nombres con que escriben una tienda → siglas del rutero (`ZSU` → `PSU`, `VILLADA 2` → `ZVI`).
+- `config.correcciones`: correcciones que la carga vuelve a aplicar cada vez, porque el chat trae otra vez el mensaje
+  original. Dos formas: `{ "fecha", "promotor", "de", "a", "desde", "hasta", "nota" }` cambia las siglas de lo que ese
+  promotor mandó ese día (entre esas horas, si se ponen) y junta las dos visitas;
+  `{ "fecha", "promotor", "siglas", "entrada", "salida", "nota" }` fija el horario de una visita.
 - `config.llaves`: registro de llaves, lista de `{ "id", "tipo", "nombre", "creada", "vence", "renovaciones": [], "retirada" }`
   (`tipo`: `acceso` o `github-pagina`; fecha vacía = no vence / no retirada; `vence` = `"?"` = fecha todavía sin
   anotar; `"suelta": 1` = anotada a mano y aún sin ligar a un dispositivo: el que se conecte la toma).
@@ -174,13 +183,43 @@ Los nombres de promotor deben ser idénticos a los del rutero.
 - Con mala señal las fotos llegan después del texto de precios; por eso se aceptan hasta 3 minutos después del paso.
 - Códigos mal tecleados: se corrigen solos cuando hay un único código de la guía a un dígito de distancia,
   el precio cabe en ese producto y el código no viene ya en el mismo mensaje. Queda anotado en la nota.
-- `config.alias` guarda otras siglas con que escriben una tienda del rutero (hoy `ZSU` → `PSU`).
+- `config.alias` guarda otras siglas o nombres con que escriben una tienda del rutero (`ZSU` → `PSU`, `ZVV2` → `ZVI`).
+- «Antes y después» en un solo mensaje cuenta la foto para los dos pasos. Un «Antes» sin siglas toma la tienda de la
+  entrada que ese remitente dio en los 15 minutos anteriores. Las siglas pegadas a la palabra («ZQASaliendo») se
+  entienden. Unas siglas solas seguidas de códigos continúan la lista que se acaba de mandar de esa tienda.
+- Los chats se exportan completos: cada ZIP trae otra vez los días ya cargados. Volver a cargarlos no duplica (un
+  precio se reconoce por su valor y no por cómo está escrito; un reporte, sin contar su análisis) y solo puede
+  agregar datos a una visita, nunca quitarlos.
 
 Lo que la carga **no** hace y hay que revisar a ojo:
 
 - Mensajes sin siglas ni nombre de tienda (comentarios sueltos, «Reporte de fulano» con foto) no se cargan.
   `-Ignorados privado\ignorados.txt` los lista para revisarlos.
-- Aclaraciones entre personas («perdón, era ZSV») se corrigen a mano con `abrir` / `guardar` y se deja nota
-  en la visita. `guardar` vuelve a contar precios y faltantes por visita.
-- Volver a cargar un ZIP ya cargado no duplica, pero sí deshace una corrección manual de siglas en esas fechas.
+- Aclaraciones entre personas («perdón, era ZSV») se corrigen con `config.correcciones`. Cambiar las siglas solo con
+  `abrir` / `guardar` no dura: en la carga siguiente el renglón original vuelve a entrar junto al corregido. Los
+  renglones agregados a mano (un reporte, un agotado) sí se conservan. `guardar` vuelve a contar precios y
+  faltantes por visita.
+- Chequeos de precios de la competencia (otras cadenas, productos sin código de la guía): no se cargan; la página
+  no tiene dónde ponerlos. Decirle al usuario que vienen en el chat.
 - Cualquier `.ps1` (también los de `privado/`) debe ir en ASCII: un acento escrito tal cual se daña al guardar.
+
+## Revisión de cada carga (segunda carga: 27 de noviembre al 4 de diciembre de 2026)
+
+Cada carga deja su guion en `privado/carga-AAAAMMDD.ps1`, con los ajustes a mano en `privado/carga-AAAAMMDD.json` y
+el análisis en `privado/analisis-AAAAMMDD.json` (copiar los del 4-dic-2026). `-Ensayo` lo corre sobre una copia de la
+base real con la clave de prueba (`privado\prueba.js`); `-SoloAnalisis` no vuelve a cargar los chats. Orden: ensayo,
+comparar contra lo publicado, revisar en `?prueba=1`, y solo entonces la base real.
+
+Qué mirar en el ensayo, además de los avisos:
+
+- **Días ya publicados**: sus renglones no deben cambiar (una visita puede ganar un dato que antes no se leía).
+- **Siglas que no están en el rutero**: casi siempre es una tienda del rutero mal escrita. Ver la ruta de ese
+  promotor ese día y sus mensajes de junto. Si es una tienda de verdad nueva (una apertura), agregarla al rutero
+  sin promotor, con nombre y ubicación aproximada, y decírselo al usuario.
+- **Visita sin entrada ni salida, con precios, en una tienda que no toca ese día**: suele ser una lista rotulada
+  con las siglas de otra tienda (copian y pegan la lista). Si a esa hora el promotor estaba en otra tienda,
+  corregir las siglas.
+- **Entrada o salida repetida más tarde** («disculpa, no había puesto la clave de tienda»): la visita queda con la
+  hora del segundo aviso. Corregir el horario.
+- **Reportes sin siglas** entre dos mensajes de la misma tienda: agregarlos a mano (lista `reportes` del JSON).
+- **Lo que no se puede saber**: se deja como lo escribieron y se le avisa al usuario; no adivinar.

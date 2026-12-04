@@ -428,8 +428,14 @@ function IndiceTiendas($rutero, $config) {
     }
   }
   foreach ($n in @($dup.Keys)) { $Tie.nombres.Remove($n) }
-  # config.alias: otras siglas con que escriben una tienda del rutero (ZSU -> PSU)
-  if ($config -and $config.ContainsKey('alias')) { foreach ($k in @($config['alias'].Keys)) { $Tie.alias[[string]$k] = [string]$config['alias'][$k] } }
+  # config.alias: otras siglas o nombres con que escriben una tienda del rutero (ZSU -> PSU, "VILLADA 2" -> ZVI)
+  if ($config -and $config.ContainsKey('alias')) {
+    foreach ($k in @($config['alias'].Keys)) {
+      $Tie.alias[[string]$k] = [string]$config['alias'][$k]
+      $nk = ClaveNombre ([string]$k)
+      if ($nk) { $Tie.nombres[$nk] = [string]$config['alias'][$k] }
+    }
+  }
   return $Tie
 }
 
@@ -471,6 +477,9 @@ function RefTienda([string]$t, $Tie, [bool]$conNombre) {
 function TipoDe([string]$r) {
   $m = [regex]::Match($r, '^(?:PRECIOS?|CHEQUEO)[^A-Z0-9]*(?:OK|BIEN|CORRECTOS?|EN RANGO|SIN CAMBIOS?)(?![A-Z])')
   if ($m.Success) { return @{ tipo = 'PRECIOS OK'; largo = $m.Length } }
+  # "Antes y despues" en un solo mensaje (una foto con los dos lados): vale para los dos pasos
+  $m = [regex]::Match($r, '^ANTES Y DESPUES(?![A-Z])')
+  if ($m.Success) { return @{ tipo = 'AMBOS'; largo = $m.Length } }
   $m = [regex]::Match($r, '^(ENTRADA|ENTRANDO|SALIDA|SALIENDO|ANTES|DESPUES)(?![A-Z])')
   if ($m.Success) {
     $t = $m.Groups[1].Value
@@ -482,7 +491,7 @@ function TipoDe([string]$r) {
   $m = [regex]::Match($r, '^(?:PRODUCTOS? )?SIN +(?:ETIQUETAS?|PRECIOS?)(?![A-Z])')
   if ($m.Success) { return @{ tipo = 'SIN ETIQUETA'; largo = $m.Length } }
   # "Faltantes" es como los promotores llaman a lo agotado
-  $m = [regex]::Match($r, '^(?:PRODUCTOS? )?(?:FALTANTES?|AGOTAD[OA]S?)(?: O POR AGOTARSE)?(?![A-Z])')
+  $m = [regex]::Match($r, '^(?:PRODUCTOS? )?(?:FALTANTES?|FALTA TES?|AGOTAD[OA]S?)(?: O POR AGOTARSE)?(?![A-Z])')
   if ($m.Success) { return @{ tipo = 'AGOTADO'; largo = $m.Length } }
   $m = [regex]::Match($r, '^REPORTE(?![A-Z])')
   if ($m.Success) { return @{ tipo = 'REPORTE'; largo = $m.Length } }
@@ -490,7 +499,7 @@ function TipoDe([string]$r) {
 }
 
 $ReIni = New-Object regex '^[^A-Z0-9]*(?:SUC(?:URSAL)?[.:]?\s+)?'
-$RePegado = New-Object regex '^([^A-Z0-9]*)([A-Z][A-Z0-9]{2})(ENTRADA|ANTES|DESPUES|SALIDA|PRECIOS?|FALTANTES?)(?![A-Z])'
+$RePegado = New-Object regex '^([^A-Z0-9]*)([A-Z][A-Z0-9]{2})(ENTRADA|ENTRANDO|ANTES|DESPUES|SALIDA|SALIENDO|PRECIOS?|FALTANTES?)(?![A-Z])'
 $ReSep = New-Object regex '^[\s:.,;\-]*'
 $RePasoMedio = New-Object regex '(?<![A-Z])(ENTRADA|ENTRANDO|SALIDA|SALIENDO)\s+'
 
@@ -551,8 +560,9 @@ function AnalizaLinea([string]$n, [string]$o, $Tie) {
 
 # $sigRem: tienda de la ultima captura del remitente (para un "Precios" o "Faltantes" mandado sin siglas).
 # $sigPaso: tienda que el remitente acaba de mandar sola ("ZGE" y en otro mensaje "Entrada").
+# $sigEnt: tienda a la que el remitente acaba de dar ENTRADA (para un "Antes" mandado sin siglas).
 # Deja en $script:TiendaSola las siglas cuando el mensaje fue solo una tienda.
-function Segmentos([string]$texto, $Tie, [string]$sigRem, [string]$sigPaso) {
+function Segmentos([string]$texto, $Tie, [string]$sigRem, [string]$sigPaso, [string]$sigEnt) {
   $script:TiendaSola = $null
   $segs = New-Object Collections.ArrayList
   $act = $null; $ctx = $null; $espera = $false
@@ -575,7 +585,10 @@ function Segmentos([string]$texto, $Tie, [string]$sigRem, [string]$sigPaso) {
     if ($a -and $a.clase -eq 'tienda') { $ctx = $a.siglas; $act = $null; $espera = $true; continue }
     if ($a -and $a.clase -eq 'clave') {
       $s = $ctx
-      if (-not $s) { if ($a.paso) { $s = $sigPaso } else { $s = $sigRem } }
+      if (-not $s) {
+        if ($a.paso) { $s = $sigPaso; if (-not $s -and $a.tipo -eq 'ANTES') { $s = $sigEnt } }
+        else { $s = $sigRem }
+      }
       if ($s) {
         $act = @{ siglas = $s; tipo = $a.tipo; extra = $a.extra; cuerpo = (New-Object Collections.ArrayList) }
         [void]$segs.Add($act); $espera = $false
@@ -799,7 +812,7 @@ function ProductosFaltantes($lineas, $guia, $guiaFichas, $enMensaje) {
 function Categoria([string]$n) {
   if ($n -match 'PLAGA|GORGOJO|PALOMILLA|BICHO|ROEDOR|RATON' -and $n -notmatch 'SIN (PRESENCIA DE )?PLAGA|NO (EXISTA|HAY|HUBO|SE ENCONTRO) PLAGA') { return 'PLAGA' }
   if ($n -match 'CADUC|VENCID') { return 'CADUCIDAD' }
-  if ($n -match 'DANAD|\bROT[OA]S?\b|MALTRAT|MOJAD') { return (U 'PRODUCTO DA\u00d1ADO') }
+  if ($n -match 'DANAD|\bROT[OA]S?\b|MALTRAT|MOJAD|CON MOHO|CON LAMA|EN MAL ESTADO') { return (U 'PRODUCTO DA\u00d1ADO') }
   if ($n -match 'COMPETENCIA|OTRA MARCA|ALAZAN|XALAPENO|SCORPION') { return 'COMPETENCIA' }
   if ($n -match 'NO SE (ESTA )?DESPLAZA|DRENAR|LENTO MOVIMIENTO') { return (U 'ROTACI\u00d3N') }
   if ($n -match 'ESPACIO ADICIONAL|EXHIB|CABECERA|ISLA|TARIMA') { return (U 'EXHIBICI\u00d3N') }
@@ -923,6 +936,37 @@ function AgregaFaltantes([string]$tipo, $lineas, $m, [string]$siglas, [string]$p
   return $n
 }
 
+# ---- Como se reconoce lo que ya estaba cargado
+# La pagina tambien guarda la base y escribe los numeros sin ceros de sobra (18 en vez de 18.00). Por eso un
+# precio se compara por su valor y no por como esta escrito; si no, al volver a cargar un chat se duplicaba.
+function TextoNum($x) {
+  if ($null -eq $x) { return '' }
+  if ($x -is [string]) { return $x }
+  return ([double]$x).ToString('0.####', $Inv)
+}
+
+# El numero como lo escribiria la pagina: entero si no tiene decimales.
+function NumLimpio($x) {
+  if ($null -eq $x -or $x -is [string] -or $x -is [bool]) { return $x }
+  $d = [Math]::Round([double]$x, 4)
+  if ($d -eq [Math]::Truncate($d) -and [Math]::Abs($d) -lt 2000000000) { return [int]$d }
+  return $d
+}
+
+function ClavePrecio($r) { return (($r[0..4] -join '|') + '|' + (TextoNum $r[5]) + '|' + (TextoNum $r[6])) }
+
+# Un faltante se reconoce por fecha, hora, tienda, promotor, tipo y codigo. El que no trae codigo, ademas por su
+# texto y por el producto que se leyo en ese renglon (columna 7). En un REPORTE la columna 7 es el analisis, que
+# se escribe despues de la carga: no cuenta, o cada reporte ya analizado se cargaria otra vez.
+function ClaveFaltante($r) {
+  $k = $r[0..5] -join '|'
+  if (-not $r[5]) {
+    $k += '|' + $r[6]
+    if ($r[4] -ne 'REPORTE') { $k += '|' + $r[7] }
+  }
+  return $k
+}
+
 function Cargar([string[]]$rutas) {
   if (-not $rutas -or $rutas.Count -eq 0) { throw 'Falta la ruta del ZIP: base.ps1 cargar "C:\ruta\chat.zip"' }
   Sincronizar
@@ -945,10 +989,15 @@ function Cargar([string[]]$rutas) {
     $uso = @{}
     $ult = @{}
     $sola = @{}
+    $ent = @{}
     $conCaptura = 0
     foreach ($m in $msgs) {
       if (-not $m.remitente) { continue }
-      $sr = ''; $sp = ''
+      $sr = ''; $sp = ''; $se = ''
+      if ($ent.ContainsKey($m.remitente)) {
+        $min = ($m.dt - $ent[$m.remitente].dt).TotalMinutes
+        if ($min -ge 0 -and $min -le 15) { $se = $ent[$m.remitente].sig }
+      }
       if ($ult.ContainsKey($m.remitente)) {
         $min = ($m.dt - $ult[$m.remitente].dt).TotalMinutes
         if ($min -ge 0 -and $min -le 10) { $sr = $ult[$m.remitente].sig }
@@ -957,8 +1006,9 @@ function Cargar([string[]]$rutas) {
         $min = ($m.dt - $sola[$m.remitente].dt).TotalMinutes
         if ($min -ge 0 -and $min -le 2) { $sp = $sola[$m.remitente].sig }
       }
-      $m.segs = Segmentos $m.texto $Tie $sr $sp
+      $m.segs = Segmentos $m.texto $Tie $sr $sp $se
       if ($script:TiendaSola) { $sola[$m.remitente] = @{ sig = $script:TiendaSola; dt = $m.dt } }
+      foreach ($s in $m.segs) { if ($s.tipo -eq 'ENTRADA') { $ent[$m.remitente] = @{ sig = $s.siglas; dt = $m.dt } } }
       if ($m.segs.Count -eq 0) {
         if ($Ignorados -and $m.texto -and -not $script:TiendaSola) { [IO.File]::AppendAllText($Ignorados, "$($m.fecha) $($m.hora) | $($m.remitente) | " + (Recorte $m.texto 400) + "`r`n", $Utf8) }
         continue
@@ -993,6 +1043,12 @@ function Cargar([string[]]$rutas) {
         elseif ($m.texto -and $m.fotos -eq 0) {
           # Renglones de producto mandados aparte, antes o despues del mensaje de PRECIOS o FALTANTES
           $lin = @($m.texto -split "`n" | Where-Object { $_.Trim() })
+          # "ZNZ" y debajo solo codigos: sigue la lista que el remitente acaba de mandar de esa misma tienda
+          if ($lin.Count -gt 1 -and $e.cap) {
+            $l0 = ([string]$lin[0]).Trim()
+            $a0 = AnalizaLinea (Limpio $l0) $l0 $Tie
+            if ($a0 -and $a0.clase -eq 'tienda' -and $a0.siglas -eq $e.cap.siglas) { $lin = @($lin | Select-Object -Skip 1) }
+          }
           $todos = ($lin.Count -gt 0)
           foreach ($l in $lin) { if ($l -notmatch '^\W{0,3}\d{6,9}(?!\d)') { $todos = $false; break } }
           if ($todos) {
@@ -1034,6 +1090,11 @@ function Cargar([string[]]$rutas) {
             $campo = 'antes'; if ($s.tipo -eq 'DESPUES') { $campo = 'despues' }
             $v[$campo] = [int]$v[$campo] + $fotos
             [void]$e.ev.Add(@{ tipo = 'paso'; dt = $m.dt; v = $v; campo = $campo; propias = $fotos })
+            $fotos = 0; $e.cap = $null
+          }
+          'AMBOS' {
+            $v.antes = [int]$v.antes + $fotos; $v.despues = [int]$v.despues + $fotos
+            [void]$e.ev.Add(@{ tipo = 'paso'; dt = $m.dt; v = $v; campo = 'ambos'; propias = $fotos })
             $fotos = 0; $e.cap = $null
           }
           'SALIDA' {
@@ -1098,7 +1159,10 @@ function Cargar([string[]]$rutas) {
         if ($null -ne $da -and $null -ne $ds) { if ($ds -lt $da) { $dest = $sig } else { $dest = $ant } }
         elseif ($null -ne $da) { $dest = $ant }
         elseif ($null -ne $ds) { $dest = $sig }
-        if ($dest) { $dest.v[$dest.campo] = [int]$dest.v[$dest.campo] + $f.fotos }
+        if ($dest) {
+          if ($dest.campo -eq 'ambos') { $dest.v.antes = [int]$dest.v.antes + $f.fotos; $dest.v.despues = [int]$dest.v.despues + $f.fotos }
+          else { $dest.v[$dest.campo] = [int]$dest.v[$dest.campo] + $f.fotos }
+        }
       }
     }
 
@@ -1109,20 +1173,53 @@ function Cargar([string[]]$rutas) {
       foreach ($r in $db['visitas']) { if ($r[2] -eq $k) { $r[2] = $nombre } }
     }
 
+    # Correcciones a mano que deben sobrevivir a cada carga. Los chats se exportan completos y traen otra vez
+    # el mensaje original, asi que la correccion se vuelve a aplicar a lo recien leido antes de mezclarlo.
+    # config.correcciones = [{ "fecha", "promotor", "de", "a", "desde", "hasta", "nota" }]  (siglas de -> a).
+    $corr = @()
+    if ($db['config'].ContainsKey('correcciones') -and $null -ne $db['config']['correcciones']) { $corr = @($db['config']['correcciones']) }
+    foreach ($co in $corr) {
+      if (-not $co.ContainsKey('de') -or -not $co['de']) { continue }   # las de horario van despues de mezclar
+      $cf = [string]$co['fecha']; $cp = [string]$co['promotor']; $cde = [string]$co['de']; $cpara = [string]$co['a']
+      $ini = [string]$co['desde']; if (-not $ini) { $ini = '00:00' }
+      $fin = [string]$co['hasta']; if (-not $fin) { $fin = '23:59' }
+      foreach ($tabla in @($nPre, $nFal)) {
+        foreach ($r in $tabla) { if ($r[0] -eq $cf -and $r[3] -eq $cp -and $r[2] -eq $cde -and $r[1] -ge $ini -and $r[1] -le $fin) { $r[2] = $cpara } }
+      }
+      $kd = "$cf|$cde|$cp"; $kpara = "$cf|$cpara|$cp"
+      if ($vis.ContainsKey($kd)) {
+        $v = $vis[$kd]
+        $hv = $v.entrada; if (-not $hv) { $hv = $v.salida }
+        if (-not $hv -or ($hv -ge $ini -and $hv -le $fin)) {
+          $vis.Remove($kd)
+          if ($vis.ContainsKey($kpara)) {
+            $w = $vis[$kpara]
+            if ($v.entrada -and (-not $w.entrada -or $v.entrada -lt $w.entrada)) { $w.entrada = $v.entrada }
+            if ($v.salida -and (-not $w.salida -or $v.salida -gt $w.salida)) { $w.salida = $v.salida }
+            if ($null -ne $v.antes -and ($null -eq $w.antes -or $v.antes -gt $w.antes)) { $w.antes = $v.antes }
+            if ($null -ne $v.despues -and ($null -eq $w.despues -or $v.despues -gt $w.despues)) { $w.despues = $v.despues }
+            if ($v.ok) { $w.ok = $true }
+          }
+          else { $v.siglas = $cpara; $vis[$kpara] = $v }
+        }
+      }
+    }
+
     # Mezclar con la base. Los chats se exportan completos cada vez: lo ya cargado no se duplica.
     $idx = @{}
-    foreach ($r in $db['precios']) { $idx[($r[0..6] -join '|')] = 1 }
+    foreach ($r in $db['precios']) { $idx[(ClavePrecio $r)] = 1 }
     $sumPre = 0
     foreach ($r in $nPre) {
-      $k = $r[0..6] -join '|'
+      $r[5] = NumLimpio $r[5]; $r[6] = NumLimpio $r[6]
+      $k = ClavePrecio $r
       if ($idx.ContainsKey($k)) { continue }
       $idx[$k] = 1; [void]$db['precios'].Add($r); $sumPre++
     }
     $idx = @{}
-    foreach ($r in $db['faltantes']) { $k = $r[0..5] -join '|'; if (-not $r[5]) { $k += '|' + $r[6] + '|' + $r[7] }; $idx[$k] = 1 }
+    foreach ($r in $db['faltantes']) { $idx[(ClaveFaltante $r)] = 1 }
     $sumFal = 0
     foreach ($r in $nFal) {
-      $k = $r[0..5] -join '|'; if (-not $r[5]) { $k += '|' + $r[6] + '|' + $r[7] }
+      $k = ClaveFaltante $r
       if ($idx.ContainsKey($k)) { continue }
       $idx[$k] = 1; [void]$db['faltantes'].Add($r); $sumFal++
     }
@@ -1143,6 +1240,20 @@ function Cargar([string[]]$rutas) {
         $r = @($v.fecha, $v.siglas, $v.promotor, $v.entrada, $v.salida, $v.antes, $v.despues, 0, $v.ok, 0, 0, ($v.notas -join ' '))
         [void]$db['visitas'].Add($r); $ivis[$k] = $r; $sumVis++
       }
+    }
+
+    # Correcciones de horario: { "fecha", "promotor", "siglas", "entrada", "salida", "nota" }. Para cuando alguien
+    # repite mas tarde su entrada o su salida (ya con las siglas) y la visita quedaria con la hora del segundo aviso.
+    foreach ($co in $corr) {
+      if (-not $co.ContainsKey('siglas') -or -not $co['siglas']) { continue }
+      $k = "$($co['fecha'])|$($co['siglas'])|$($co['promotor'])"
+      if (-not $ivis.ContainsKey($k)) { continue }
+      $r = $ivis[$k]
+      if ($co.ContainsKey('entrada') -and $co['entrada']) { $r[3] = [string]$co['entrada'] }
+      if ($co.ContainsKey('salida') -and $co['salida']) { $r[4] = [string]$co['salida'] }
+      $nt = ''
+      if ($co.ContainsKey('nota')) { $nt = [string]$co['nota'] }
+      if ($nt -and ([string]$r[11]).IndexOf($nt) -lt 0) { $r[11] = (([string]$r[11]) + ' ' + $nt).Trim() }
     }
 
     # Siglas que no estan en el rutero
