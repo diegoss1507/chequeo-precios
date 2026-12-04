@@ -223,3 +223,7 @@ Qué mirar en el ensayo, además de los avisos:
   hora del segundo aviso. Corregir el horario.
 - **Reportes sin siglas** entre dos mensajes de la misma tienda: agregarlos a mano (lista `reportes` del JSON).
 - **Lo que no se puede saber**: se deja como lo escribieron y se le avisa al usuario; no adivinar.
+- **Si el usuario aclara una duda después de publicar**: la corrección de `config.correcciones` solo actúa sobre lo
+  que la carga lee del chat, no sobre lo ya cargado. Agregarla al JSON de ajustes de esa carga y correr el guion con
+  `-SoloAnalisis` (primero con `-Ensayo`): su función `Renombrar` cambia también los renglones que ya están en la
+  base. Si cambia una visita, rehacer con la página los números de los resúmenes de `analisis` que la incluyen.
