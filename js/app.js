@@ -16,6 +16,7 @@
   const fDia = F({ weekday: 'short', day: 'numeric' });
   const fMes = F({ month: 'long' });
   const fMesCorto = F({ month: 'short' });
+  const fDiaMes = F({ day: 'numeric', month: 'short' });
   const fecha = (s, f = fCorta) => (s ? f.format(Calculo.aFecha(s)).replace(/\./g, '') : '');
   const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
   const enLista = l => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1]);
@@ -93,7 +94,7 @@
   // ------------------------------------------------------------ estado
   const estado = {
     db: null, B: null, S: null, lunes: null, vista: 'precios',
-    f: { tienda: null, sentido: 'todos', razon: 'TODAS', estadoProd: 'todos', q: '', tipoFal: 'todos', tabla: 'precios', qBase: '', limite: 200 },
+    f: { tienda: null, sentido: 'todos', razon: 'TODAS', estadoProd: 'todos', q: '', tipoFal: 'todos', razonFal: 'TODAS', tabla: 'precios', qBase: '', limite: 200 },
     abiertos: new Set(),
     rut: null,      // copia del rutero mientras se edita: { filas, vacios, descartar }
     aviso: '',      // mensaje que se muestra una vez arriba del rutero
@@ -336,8 +337,81 @@
   }
 
   // ------------------------------------------------------------ Faltantes y reportes
+  // Los botones de razón social cambian la pestaña al resumen de esa razón: en qué tiendas está agotado cada
+  // producto suyo. Sale de la semana elegida arriba, así que se actualiza solo con cada carga y cada cambio de semana.
+  const ORDEN_RAZON = ['GRANOS DEL PAÍS', 'BENDA', 'OSSABA'];
+  const razonSocial = r => nombre(r).replace(/ (Del|De|La|Las|Los|El|Y) /g, m => m.toLowerCase());
+  const tiendaCorta = t => esc(t.nombre && !/^por confirmar$/i.test(t.nombre.trim()) ? t.nombre : t.siglas);
+  const diaMes = s => fecha(s, fDiaMes);
+  // cada elemento de una lista va entero en un renglón, con su separador pegado
+  const enRenglon = (l, sep) => l.map((x, i) => `<span class="nw">${x}${i < l.length - 1 ? sep : ''}</span>`).join(' ');
+
+  function barraRazon(X, actual) {
+    const lugar = r => { const i = ORDEN_RAZON.indexOf(r); return i < 0 ? ORDEN_RAZON.length : i; };
+    const razones = X.razones.slice().sort((a, b) => lugar(a) - lugar(b) || a.localeCompare(b, 'es'));
+    if (!razones.length) return '';
+    return `<div class="fr-barra no-imp"><b>Razón social</b>
+      <div class="controles">${segmentos('razonFal', [['TODAS', 'Todas'], ...razones.map(r => [r, razonSocial(r)])], actual)}
+      ${actual === 'TODAS' ? '' : '<button type="button" class="fr-imprimir" data-accion="imprimir">Imprimir o guardar en PDF</button>'}</div></div>`;
+  }
+
+  function faltantesRazon(R) {
+    const rs = razonSocial(R.razon);
+    const titulo = R.pares ? `${plural(R.tiendas.length, 'tienda tiene', 'tiendas tienen')} agotado algún producto de ${rs}.`
+      : `Ninguna tienda reporta agotados de ${rs} esta semana.`;
+    const sub = `De ${plural(R.visitadas, 'tienda visitada', 'tiendas visitadas')} esta semana. Cada producto cuenta una vez por tienda y vale el último aviso. «Siguen» son los que venían en la lista de faltantes más reciente que mandó su tienda; si ya no venían, pueden haberse resurtido.`;
+    const max = Math.max(...R.productos.map(p => p.n), 1);
+    const filasP = R.productos.map(p => {
+      const sig = p.lista.filter(x => x.vigente).map(x => tiendaCorta(x.t));
+      const ya = p.lista.filter(x => !x.vigente).map(x => `${tiendaCorta(x.t)} (${diaMes(x.fecha)})`);
+      return `<tr class="${p.n ? '' : 'fr-cero'}"><td class="c-prod"><b>${esc(p.g.producto)}</b><span>${esc(p.g.codigo)}</span><span>${esc(p.g.familia)}</span></td>
+        <td class="n fr-n" data-r="${p.n === 1 ? 'tienda' : 'tiendas'}"><b>${p.n}</b>${p.n ? `<span class="fr-medida" aria-hidden="true"><i style="width:${(p.n / max * 100).toFixed(1)}%"></i></span>` : ''}</td>
+        <td class="n fr-n" data-r="${p.vigentes === 1 ? 'sigue' : 'siguen'}">${p.vigentes}</td>
+        <td class="fr-lista">${p.n ? '' : 'Sin faltantes reportados esta semana.'}${sig.length ? `<p>${enRenglon(sig, ',')}</p>` : ''}${ya.length ? `<p class="fr-ya"><b>Ya no en el último reporte:</b> ${enRenglon(ya, ',')}</p>` : ''}</td></tr>`;
+    }).join('');
+    const filasT = R.tiendas.map(x => {
+      const sig = x.lista.filter(y => y.vigente).map(y => esc(y.g.producto));
+      const ya = x.lista.filter(y => !y.vigente).map(y => `${esc(y.g.producto)} (${diaMes(y.fecha)})`);
+      return `<tr><td class="fr-tienda">${siglas(x.t.siglas)}<b>${tiendaCorta(x.t) === esc(x.t.siglas) ? 'Nombre por confirmar' : tiendaCorta(x.t)}</b>
+          <small>${x.t.equipo ? nombre(x.t.equipo) + ' · ' : ''}último reporte: ${fecha(x.ultima)}</small></td>
+        <td class="n fr-n" data-r="${x.n === 1 ? 'producto' : 'productos'}"><b>${x.n}</b></td>
+        <td class="fr-lista">${sig.length ? `<p><b>Agotados en su último reporte:</b> ${enRenglon(sig, ' ·')}</p>` : ''}${ya.length ? `<p class="fr-ya"><b>Reportados antes, ya no en el último:</b> ${enRenglon(ya, ' ·')}</p>` : ''}</td></tr>`;
+    }).join('');
+    const masP = R.productos.filter(p => p.n).slice(0, 3).map(p => `${esc(p.g.producto)} (${plural(p.n, 'tienda', 'tiendas')})`);
+    const masT = R.tiendas.slice(0, 5).map(x => `${tiendaCorta(x.t)} (${x.n})`);
+    const notas = [`<b>Alcance.</b> ${plural(R.visitadas, 'tienda visitada', 'tiendas visitadas')} en la semana; ${plural(R.conLista, 'mandó', 'mandaron')} lista de faltantes de algún producto. Una tienda que no aparece aquí no reportó agotados de ${rs}, o no mandó lista.`];
+    if (R.sinEtiqueta.length) notas.push(`<b>Sin etiqueta de precio</b> (hay producto y falta la etiqueta; no se cuentan): ${R.sinEtiqueta.map(x => `${esc(x.g.producto)} en ${tiendaCorta(x.t)} (${diaMes(x.fecha)})`).join('; ')}.`);
+    if (R.dudosos.length) notas.push(`<b>Códigos por confirmar</b> (mal tecleados en la lista de faltantes; no están en la guía y no se cuentan): ${R.dudosos.map(x => `${esc(x.codigo)} en ${tiendaCorta(x.t)} el ${diaMes(x.fecha)}, puede ser ${x.parecidos.map(g => `${esc(g.producto)} (${esc(g.codigo)})`).join(' o ')}`).join('; ')}.`);
+
+    return lema(titulo, sub) + cifras([
+      [R.tiendas.length, 'Tiendas con algún producto agotado', 'fuerte'],
+      [R.pares, 'Faltantes, uno por producto y tienda'],
+      [R.vigentes, `Siguen en el último reporte de su tienda (${plural(R.tiendasVigentes, 'tienda', 'tiendas')})`, 'arriba'],
+      [`${R.conFaltante} de ${R.guia}`, `Productos de ${rs} con faltante`],
+    ]) + (R.pares ? `<ul class="fr-puntos">
+        <li>Productos con más tiendas: ${enLista(masP)}.</li>
+        <li>Tiendas con más productos agotados: ${enLista(masT)}.</li>
+      </ul>` : '') + `
+    <section class="panel fr"><h2>Por producto</h2>
+      <p class="nota">Tiendas donde cada producto se reportó agotado. «Siguen» son las tiendas donde venía en su último reporte.</p>
+      <div class="tabla-caja"><table>
+        <thead><tr><th>Producto</th><th class="n">Tiendas</th><th class="n">Siguen</th><th>Tiendas con faltante</th></tr></thead>
+        <tbody>${filasP}</tbody></table></div>
+    </section>
+    ${R.pares ? `<section class="panel fr"><h2>Por tienda</h2>
+      <p class="nota">${plural(R.tiendas.length, 'tienda', 'tiendas')}, de la que tiene más productos agotados a la que tiene menos.</p>
+      <div class="tabla-caja"><table>
+        <thead><tr><th>Tienda</th><th class="n">Productos</th><th>Productos de ${rs} agotados</th></tr></thead>
+        <tbody>${filasT}</tbody></table></div>
+    </section>` : ''}
+    <div class="fr-notas">${notas.map(n => `<p>${n}</p>`).join('')}</div>`;
+  }
+
   function vFaltantes() {
     const X = estado.S.faltantes, f = estado.f;
+    if (!X.razones.includes(f.razonFal)) f.razonFal = 'TODAS';
+    const botones = barraRazon(X, f.razonFal);
+    if (f.razonFal !== 'TODAS') return contexto() + botones + faltantesRazon(X.porRazon(f.razonFal));
     const total = X.agotados + X.sinEtiqueta;
     let titulo, sub;
     if (!total && !X.nReportes) {
@@ -372,7 +446,7 @@
         ${r.analisis ? `<p class="rep-analisis">${esc(r.analisis)}</p>` : ''}
         <p class="rep-pie">${nombre(r.promotor)}, ${fecha(r.fecha)} a las ${esc(r.hora)}</p></li>`).join('')}</ul>` : vacio('Sin reportes de tienda esta semana.');
 
-    return contexto() + lema(titulo, sub) + cifras([
+    return contexto() + botones + lema(titulo, sub) + cifras([
       [X.agotados, 'Productos agotados', 'agotado'],
       [X.sinEtiqueta, 'Productos sin etiqueta', 'sin-etq'],
       [X.tiendas, 'Tiendas con faltantes'],
@@ -920,6 +994,7 @@
       case 'promotor': { const p = el.dataset.promotor; if (estado.abiertos.has(p)) estado.abiertos.delete(p); else estado.abiertos.add(p); pintar(false); break; }
       case 'mas': f.limite += 500; $('#base-tabla').innerHTML = tablaBase(); break;
       case 'csv': descargarCsv(); break;
+      case 'imprimir': window.print(); break;
       case 'salir': Cifrado.olvidar(); estado.rut = null; location.hash = ''; location.reload(); break;
 
       case 'rt-editar': estado.rut = { filas: estado.db.rutero.map(r => r.slice()), vacios: [], descartar: false }; pintar(false); break;

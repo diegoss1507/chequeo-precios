@@ -206,7 +206,47 @@ const Calculo = (() => {
       .sort((a, b) => b.n - a.n || b.agotado - a.agotado || a.codigo.localeCompare(b.codigo)).slice(0, 10);
     const topTiendas = agrupar(fal, f => f.siglas).map(l => ({ t: l[0].t, ...cuenta(l) }))
       .sort((a, b) => b.n - a.n || b.agotado - a.agotado || a.t.siglas.localeCompare(b.t.siglas)).slice(0, 10);
+    // ---- Faltantes de una razón social: en qué tiendas está agotado cada producto suyo. Es el mismo conteo
+    // (el último aviso de cada producto por tienda). «vigente»: el producto venía en la lista de agotados más
+    // reciente que mandó esa tienda en el periodo; si ya no venía, puede haberse resurtido.
+    const ultimaLista = new Map();
+    for (const f of B.faltantes) if (en(f.fecha) && f.tipo === 'AGOTADO' && (ultimaLista.get(f.siglas) || '') < f.fecha) ultimaLista.set(f.siglas, f.fecha);
+    const tiendasVisitadas = new Set(visSem.map(v => v.siglas)).size;
+    const porRazon = razon => {
+      const guia = [...B.guia.values()].filter(g => g.razon === razon);
+      const mios = fal.filter(f => f.g && f.g.razon === razon);
+      const pares = mios.filter(f => f.tipo === 'AGOTADO').map(f => ({ ...f, vigente: f.fecha === ultimaLista.get(f.siglas) }));
+      const rotulo = t => t.nombre || t.siglas;
+      const productos = guia.map(g => {
+        const lista = pares.filter(f => f.codigo === g.codigo).sort((a, b) => (b.vigente - a.vigente) || rotulo(a.t).localeCompare(rotulo(b.t), 'es'));
+        return { g, lista, n: lista.length, vigentes: lista.filter(f => f.vigente).length };
+      }).sort((a, b) => b.n - a.n || b.vigentes - a.vigentes || a.g.producto.localeCompare(b.g.producto, 'es'));
+      const tiendas = agrupar(pares, f => f.siglas).map(l => ({ t: l[0].t, ultima: ultimaLista.get(l[0].siglas), lista: l.sort((a, b) => a.g.i - b.g.i), n: l.length, vigentes: l.filter(f => f.vigente).length }))
+        .sort((a, b) => b.n - a.n || b.vigentes - a.vigentes || rotulo(a.t).localeCompare(rotulo(b.t), 'es'));
+      // Códigos mal tecleados: no están en la guía y quedan a un dígito de un producto de esta razón social
+      // que no viene ya en el mismo mensaje. No se cuentan; se listan para confirmarlos.
+      const dudosos = [], vistos = new Set();
+      for (const f of B.faltantes) {
+        if (!en(f.fecha) || f.tipo !== 'AGOTADO' || !f.codigo || B.guia.has(f.codigo)) continue;
+        const k = f.fecha + '|' + f.siglas + '|' + f.codigo;
+        if (vistos.has(k)) continue;
+        const parecidos = [...B.guia.values()].filter(g => { const c = String(g.codigo); return c.length === f.codigo.length && !f.texto.includes(c) && [...c].filter((x, i) => x !== f.codigo[i]).length === 1; })
+          .sort((a, b) => (b.razon === razon) - (a.razon === razon) || String(a.codigo).localeCompare(String(b.codigo)));
+        if (!parecidos.some(g => g.razon === razon)) continue;
+        vistos.add(k);
+        dudosos.push({ fecha: f.fecha, codigo: f.codigo, t: tienda(f.siglas), parecidos });
+      }
+      const vigentes = pares.filter(f => f.vigente);
+      return {
+        razon, productos, tiendas, dudosos, guia: guia.length,
+        pares: pares.length, vigentes: vigentes.length, tiendasVigentes: new Set(vigentes.map(f => f.siglas)).size,
+        conFaltante: productos.filter(p => p.n).length,
+        sinEtiqueta: mios.filter(f => f.tipo === 'SIN ETIQUETA'),
+        visitadas: tiendasVisitadas, conLista: ultimaLista.size,
+      };
+    };
     const faltantes = {
+      porRazon, razones: [...new Set([...B.guia.values()].map(g => g.razon).filter(Boolean))],
       lista: fal.sort((a, b) => a.siglas.localeCompare(b.siglas) || orden(a, b)), reportes, topProductos, topTiendas,
       agotados: fal.filter(f => f.tipo === 'AGOTADO').length,
       sinEtiqueta: fal.filter(f => f.tipo === 'SIN ETIQUETA').length,

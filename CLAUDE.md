@@ -122,15 +122,28 @@ La sección «Llaves» (`js/llaves.js`) lista cada llave o clave con su vencimie
   pedido del usuario, un «buzón» para que los promotores enviaran fotos a un repositorio aparte: está en el
   historial, commit `869f4eb`, y su diseño en `privado/diseno-buzon-20261202.md`.)
 
-## Reporte de faltantes por razón social
+## Faltantes por razón social
 
-Cuando el usuario pide «los faltantes de Granos del País» (o de Benda, u Ossaba): `base.ps1 abrir` y luego
+**En la página.** La pestaña «Faltantes y reportes» trae una fila de botones «Razón social» (las de la guía; «Todas»
+deja la vista general). Con una elegida muestra el resumen de la semana seleccionada: tiendas con algún producto
+agotado, faltantes (uno por producto y tienda), los que «siguen» en la lista de faltantes más reciente de su tienda,
+una tabla por producto, otra por tienda y las notas (sin etiqueta, códigos por confirmar). Sin nombres de promotores
+ni precios. El botón «Imprimir o guardar en PDF» imprime esa vista. No hay que hacer nada en cada carga: se calcula
+con lo que haya en la base para la semana elegida.
+
+- Sale de `faltantes.porRazon(razon)` dentro de `periodo` (`js/calculo.js`); lo pintan `barraRazon` y
+  `faltantesRazon` (`js/app.js`, estilos `.fr-*`). El botón elegido vive en `estado.f.razonFal`.
+- Cuenta como el resto de la pestaña: vale el último aviso de cada producto por tienda. Si ese último aviso fue
+  «sin etiqueta», el producto no cuenta como agotado y sale en la nota de sin etiqueta.
+- Una razón social nueva en la guía aparece sola como botón; el orden de las tres actuales está en `ORDEN_RAZON`.
+
+**En PDF, para un periodo que no sea una semana** (o cuando el usuario pide «los faltantes de Granos del País» como
+archivo): `base.ps1 abrir` y luego
 `powershell -NoProfile -ExecutionPolicy Bypass -File privado\reportes\reporte-faltantes.ps1 -Razon 'GRANOS DEL PAIS' -Corte 11:39 -Pdf`
 (`-Desde` / `-Hasta` para un periodo; `-Corte` solo si el último día viene incompleto). Deja un HTML y un PDF en
-`privado/reportes/`, con las tiendas donde cada producto de esa razón social se reportó agotado, por producto y por
-tienda, sin nombres de promotores ni precios. Cuenta igual que la pestaña Faltantes (el último aviso de cada producto
-por tienda) y separa lo que seguía en la lista más reciente de la tienda de lo que ya no venía. La plantilla es
-`privado/reportes/plantilla-faltantes.html`. Se entrega el PDF; no se sube al repositorio.
+`privado/reportes/` con el mismo formato y la misma cuenta que la página (comprobado el 4-dic-2026 contra
+`Calculo.periodo` para las tres razones sociales). La plantilla es `privado/reportes/plantilla-faltantes.html`. Se
+entrega el PDF; no se sube al repositorio.
 
 ## Corregir datos a mano (guía, rutero, remitentes, una captura)
 
