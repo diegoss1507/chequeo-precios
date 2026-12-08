@@ -37,8 +37,10 @@ const Calculo = (() => {
     const visitas = db.visitas.map((r, i) => ({ i, fecha: r[0], siglas: r[1], promotor: r[2], entrada: r[3], salida: r[4], antes: r[5], despues: r[6], nPrecios: r[7] || 0, ok: !!r[8], agotados: r[9] || 0, sinEtiqueta: r[10] || 0, nota: r[11] || '' }));
     const faltantes = db.faltantes.map((r, i) => ({ i, fecha: r[0], hora: r[1], siglas: r[2], promotor: r[3], tipo: r[4], codigo: r[5] || '', texto: r[6] || '', analisis: r[7] || '', categoria: r[8] || '' }));
     const bitacora = db.bitacora.map(r => ({ carga: r[0], archivos: r[1], desde: r[2], hasta: r[3], precios: r[4], visitas: r[5], faltantes: r[6], avisos: r[7] || '' }));
+    // Chequeos de precios en otras cadenas (Xalapeño, Scorpion…). «siglas» es la tienda de Zorro con la que se comparó, si se sabe.
+    const competencia = (db.competencia || []).map((r, i) => ({ i, fecha: r[0], hora: r[1], cadena: r[2], sucursal: r[3] || '', siglas: r[4] || '', promotor: r[5], codigo: r[6] || '', producto: r[7] || '', men: r[8], may: r[9], texto: r[10] || '', nota: r[11] || '' }));
 
-    const fechas = [...precios, ...visitas, ...faltantes].map(x => x.fecha);
+    const fechas = [...precios, ...visitas, ...faltantes, ...competencia].map(x => x.fecha);
     const config = db.config || {};
     let ultimo = null, primero = null;
     for (const f of fechas) { if (!ultimo || f > ultimo) ultimo = f; if (!primero || f < primero) primero = f; }
@@ -50,7 +52,16 @@ const Calculo = (() => {
     const fin = lunesDe(ultimo || hoy());
     for (let l = lunesDe(primero && primero <= fin ? primero : fin); l <= fin; l = sumar(l, 7)) semanas.unshift(l);
 
-    return { guia, tiendas, rutas, rutasEn, versiones, precios, visitas, faltantes, bitacora, config, ultimo, semanas, actualizado: db.actualizado };
+    return { guia, tiendas, rutas, rutasEn, versiones, precios, visitas, faltantes, competencia, bitacora, config, ultimo, semanas, actualizado: db.actualizado };
+  }
+
+  // Semana del año (ISO 8601: empieza en lunes y la semana 1 es la que tiene el primer jueves del año).
+  // Devuelve { n, anio }: el año de la semana puede no ser el de la fecha (el 1 de enero puede caer en la 52 o la 53).
+  function semanaDelAnio(s) {
+    const d = aFecha(s);
+    d.setUTCDate(d.getUTCDate() + 3 - diaSemana(s));   // el jueves de esa semana
+    const anio = d.getUTCFullYear();
+    return { n: 1 + Math.floor((d - Date.UTC(anio, 0, 1)) / 6048e5), anio };
   }
 
   // Estado de un precio contra el rango de la guía. El rango vale igual para menudeo y mayoreo.
@@ -121,6 +132,89 @@ const Calculo = (() => {
       productosDescuadre: new Set(fuera.map(p => p.codigo)).size,
       peor: mayorDev(fuera),
     };
+
+    // ---- Competencia: cada precio de otra cadena contra el de Zorro para el mismo producto.
+    // Precio de Zorro: el de la tienda con la que se hizo el chequeo (la última captura de ese día o, si no, la
+    // vigente de la semana). Si el chequeo no se ligó a una tienda, el precio más común de la semana entre las
+    // tiendas de Zorro; si esa semana nadie lo capturó, la captura anterior más reciente.
+    // Veredicto para Zorro: «positivo» si Zorro vende más barato que la cadena, «negativo» si vende más caro.
+    // Sale del menudeo; del mayoreo cuando no hay menudeo de los dos lados. La diferencia es Zorro menos la cadena.
+    const competencia = (() => {
+      const porCodigo = new Map();
+      for (const p of vig) {
+        if (p.men == null && p.may == null) continue;
+        if (!porCodigo.has(p.codigo)) porCodigo.set(p.codigo, []);
+        porCodigo.get(p.codigo).push(p);
+      }
+      // El valor que más se repite; si hay empate, el más cercano a la mediana.
+      const comun = (lista, campo) => {
+        const vals = lista.map(p => p[campo]).filter(v => v != null).sort((a, b) => a - b);
+        if (!vals.length) return null;
+        const med = vals[Math.floor((vals.length - 1) / 2)];
+        const veces = new Map();
+        for (const v of vals) veces.set(v, (veces.get(v) || 0) + 1);
+        let mejor = null;
+        for (const [v, n] of veces) if (!mejor || n > mejor.n || (n === mejor.n && Math.abs(v - med) < Math.abs(mejor.v - med))) mejor = { v, n };
+        return { ...mejor, de: vals.length };
+      };
+      const conPrecio = p => p.men != null || p.may != null;
+      const refZorro = c => {
+        if (!c.codigo) return null;
+        if (c.siglas) {
+          const delDia = B.precios.filter(p => p.siglas === c.siglas && p.codigo === c.codigo && p.fecha === c.fecha && conPrecio(p)).sort(orden).pop();
+          const p = delDia || ult.get(c.siglas + '|' + c.codigo);
+          if (p && conPrecio(p)) return { tipo: 'tienda', siglas: p.siglas, fecha: p.fecha, men: p.men, may: p.may };
+        }
+        const lista = porCodigo.get(c.codigo);
+        if (lista) {
+          // el menudeo más común y, de las tiendas que lo tienen, su mayoreo más común: así el par es uno que sí se capturó junto
+          const a = comun(lista, 'men');
+          const b = comun(a ? lista.filter(p => p.men === a.v) : lista, 'may');
+          return { tipo: 'comun', men: a ? a.v : null, may: b ? b.v : null, n: (a || b).n, de: lista.length, siglas: lista.length === 1 ? lista[0].siglas : '' };
+        }
+        const antes = B.precios.filter(p => p.codigo === c.codigo && p.fecha <= domingo && conPrecio(p)).sort(orden).pop();
+        return antes ? { tipo: 'anterior', siglas: antes.siglas, fecha: antes.fecha, men: antes.men, may: antes.may } : null;
+      };
+      const cmp = (zorro, otra) => (zorro == null || otra == null ? null : { dif: zorro - otra, pct: otra ? (zorro - otra) / otra : null });
+      const filas = B.competencia.filter(c => en(c.fecha)).sort(orden).map(c => {
+        const g = c.codigo ? B.guia.get(c.codigo) || null : null;
+        const ref = refZorro(c);
+        const cMen = ref ? cmp(ref.men, c.men) : null, cMay = ref ? cmp(ref.may, c.may) : null;
+        const base = cMen || cMay;
+        const veredicto = !base ? null : Math.abs(base.dif) < 0.005 ? 'igual' : base.dif > 0 ? 'negativo' : 'positivo';
+        return { ...c, g, ref, cMen, cMay, dif: base ? base.dif : null, pct: base ? base.pct : null, veredicto };
+      });
+      const cuenta = lista => ({
+        comparados: lista.filter(x => x.veredicto).length,
+        positivos: lista.filter(x => x.veredicto === 'positivo').length,
+        negativos: lista.filter(x => x.veredicto === 'negativo').length,
+        iguales: lista.filter(x => x.veredicto === 'igual').length,
+        nSinZorro: lista.filter(x => x.codigo && !x.veredicto).length,
+        nSinGuia: lista.filter(x => !x.codigo).length,
+      });
+      const lugar = { negativo: 0, igual: 1, positivo: 2 };
+      const chequeos = new Map();
+      for (const x of filas) {
+        const k = [x.fecha, x.cadena, x.sucursal, x.siglas, x.promotor].join('|');
+        if (!chequeos.has(k)) chequeos.set(k, { fecha: x.fecha, hora: x.hora, cadena: x.cadena, sucursal: x.sucursal, siglas: x.siglas, t: x.siglas ? tienda(x.siglas) : null, filas: [] });
+        chequeos.get(k).filas.push(x);
+      }
+      const lista = [...chequeos.values()].map(q => {
+        // La nota que traen todos los renglones es del chequeo completo (la pone quien revisa la carga).
+        const corta = q.filas.reduce((m, x) => (m == null || x.nota.length < m.length ? x.nota : m), null) || '';
+        const nota = corta && q.filas.every(x => x.nota.endsWith(corta)) ? corta : '';
+        const todas = q.filas.map(x => ({ ...x, nota: nota ? x.nota.slice(0, x.nota.length - nota.length).trim() : x.nota }));
+        const comparadas = todas.filter(x => x.veredicto).sort((a, b) => lugar[a.veredicto] - lugar[b.veredicto] || Math.abs(b.pct || 0) - Math.abs(a.pct || 0) || a.i - b.i);
+        return { ...q, nota, comparadas, sinZorro: todas.filter(x => x.codigo && !x.veredicto), sinGuia: todas.filter(x => !x.codigo), ...cuenta(todas) };
+      }).sort((a, b) => b.fecha.localeCompare(a.fecha) || a.hora.localeCompare(b.hora));
+      const porCadena = new Map();
+      for (const q of lista) {
+        if (!porCadena.has(q.cadena)) porCadena.set(q.cadena, { cadena: q.cadena, chequeos: [] });
+        porCadena.get(q.cadena).chequeos.push(q);
+      }
+      for (const c of porCadena.values()) Object.assign(c, cuenta(filas.filter(x => x.cadena === c.cadena)));
+      return { porCadena, chequeos: lista, renglones: filas.length };
+    })();
 
     // ---- Comparativa por producto
     const porCodigo = new Map();
@@ -281,8 +375,8 @@ const Calculo = (() => {
     };
 
     const conDatos = new Set([...B.precios, ...B.visitas, ...B.faltantes].filter(x => en(x.fecha)).map(x => x.fecha)).size;
-    return { lunes, domingo, corte, conDatos, precios, productos, fueraDeGuia, cumplimiento, faltantes, trabajo };
+    return { lunes, domingo, corte, conDatos, precios, productos, fueraDeGuia, cumplimiento, faltantes, trabajo, competencia };
   }
 
-  return { preparar, semana, periodo, evaluar, lado, aFecha, sumar, lunesDe, diaSemana, hoy, minutos };
+  return { preparar, semana, periodo, evaluar, lado, aFecha, sumar, lunesDe, diaSemana, semanaDelAnio, hoy, minutos };
 })();

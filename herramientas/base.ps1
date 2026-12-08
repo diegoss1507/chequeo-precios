@@ -493,9 +493,64 @@ function TipoDe([string]$r) {
   # "Faltantes" es como los promotores llaman a lo agotado
   $m = [regex]::Match($r, '^(?:PRODUCTOS? )?(?:FALTANTES?|FALTA TES?|AGOTAD[OA]S?)(?: O POR AGOTARSE)?(?![A-Z])')
   if ($m.Success) { return @{ tipo = 'AGOTADO'; largo = $m.Length } }
+  # "ZTL. Calidad. 9201816": comparativa de calidad-precio contra otra marca (ver FichasCalidad)
+  $m = [regex]::Match($r, '^CALIDAD(?![A-Z])')
+  if ($m.Success) { return @{ tipo = 'CALIDAD'; largo = $m.Length } }
   $m = [regex]::Match($r, '^REPORTE(?![A-Z])')
   if ($m.Success) { return @{ tipo = 'REPORTE'; largo = $m.Length } }
   return $null
+}
+
+# ---------------------------------------------------------------- Chequeo de precios en la competencia
+# Cadenas que se revisan: el nombre que se guarda y como se reconoce en el texto (mayusculas, sin acentos).
+# Los promotores escriben "Precios Scorpion Xochimilco", "Precios el xalapeno" o "ZTL XALAPENO PRECIOS" y debajo
+# la lista: codigo de la guia o nombre del producto, y uno o dos precios (menudeo y mayoreo).
+$Cadenas = @(
+  @{ nombre = ('Xalape' + [char]0xF1 + 'o'); re = '(?<![A-Z])[XJ]ALAPENOS?(?![A-Z])' },
+  @{ nombre = 'Scorpion'; re = '(?<![A-Z])E?SCORPIONS?(?![A-Z])' },
+  @{ nombre = 'Tiendas 3B'; re = '(?<![A-Z0-9])3 ?B(?![A-Z0-9])' }
+)
+$EvMinusculas = [Text.RegularExpressions.MatchEvaluator] { param($m) $m.Value.ToLowerInvariant() }
+$EvBlancos = [Text.RegularExpressions.MatchEvaluator] { param($m) (' ' * $m.Length) }
+
+# "CHALCO TEJONES 2" -> "Chalco Tejones 2"
+function TituloDe([string]$t) {
+  $t = ($t -replace '\s+', ' ').Trim()
+  if (-not $t) { return '' }
+  $r = $Inv.TextInfo.ToTitleCase($t.ToLowerInvariant())
+  return [regex]::Replace($r, '(?<= )(De|Del|La|Las|Los|El|Y)(?= )', $EvMinusculas)
+}
+
+# Renglon que nombra una cadena de la competencia. Devuelve $null o @{ cadena; sucursal; siglas; clase }:
+# clase 'lista' = encabezado de una lista de precios; 'paso' = entrada o salida de ese chequeo (dice donde fue).
+function LineaCompetencia([string]$n, $Tie) {
+  if ($n.Length -gt 90 -or $n -match '(?<![A-Z])REPORTE(?![A-Z])') { return $null }
+  $cad = $null
+  foreach ($c in $Cadenas) { if ($n -match $c.re) { $cad = $c; break } }
+  if (-not $cad) { return $null }
+  $t = $n
+  $siglas = ''
+  $p = $ReIni.Match($t).Length
+  $ref = RefTienda $t.Substring($p) $Tie $false
+  if ($ref -and -not $ref.nueva) { $siglas = $ref.siglas; $t = $t.Substring($p + $ref.largo) }
+  $paso = ($t -match '(?<![A-Z])(ENTRADA|ENTRDA|ENTRANDO|SALIDA|SALIENDO)(?![A-Z])')
+  $lista = ($t -match '(?<![A-Z])(PRECIOS?|CHEQUEO)(?![A-Z])')
+  if (-not $paso -and -not $lista) { return $null }
+  $s = [regex]::Replace($t, $cad.re, ' ')
+  $s = [regex]::Replace($s, '(?<![A-Z])(?:CHEQUEO(?: DE)? PRECIOS?|ENTRADA|ENTRDA|ENTRANDO|SALIDA|SALIENDO|CHEQUEO|PRECIOS?|COMPETENCIA|TIENDAS?|SUCURSAL|SUC)(?![A-Z])', ' ')
+  $s = ([regex]::Replace($s, '[^A-Z0-9 ]+', ' ') -replace '\s+', ' ').Trim()
+  while ($s -match '^(?:DE|DEL|EL|LA|LAS|LOS|EN|A|AL) ') { $s = $s.Substring($s.IndexOf(' ') + 1) }
+  while ($s -match ' (?:DE|DEL|EL|LA|LAS|LOS|EN|A|AL)$') { $s = $s.Substring(0, $s.LastIndexOf(' ')) }
+  if ($s -match '^(?:DE|DEL|EL|LA|LAS|LOS|EN|A|AL)$') { $s = '' }
+  # "Una disculpa, no di mi salida de tiendas 3B": es un comentario, no el nombre de una sucursal
+  if ($s -match '(?<![A-Z])(?:NO|MI|YA|UNA|UN|ME|SE|QUE|POR|PARA|CON|VOY|DISCULPA|DISCULPEN)(?![A-Z])') { return $null }
+  # Lo que sobra es el nombre de la sucursal ("Chalco Tejones 2"). Si sobra una frase, el renglon es un comentario.
+  $max = 4
+  if ($siglas) { $max = 2 }
+  if ($s -and ($s -split ' ').Count -gt $max) { return $null }
+  $clase = 'lista'
+  if ($paso) { $clase = 'paso' }
+  return @{ cadena = $cad.nombre; sucursal = (TituloDe $s); siglas = $siglas; clase = $clase }
 }
 
 $ReIni = New-Object regex '^[^A-Z0-9]*(?:SUC(?:URSAL)?[.:]?\s+)?'
@@ -532,7 +587,7 @@ function AnalizaLinea([string]$n, [string]$o, $Tie) {
     $q = $p0 + $t.largo
     $q += $ReSep.Match($n.Substring($q)).Length
     $r = $n.Substring($q)
-    $captura = ($t.tipo -eq 'PRECIOS' -or $t.tipo -eq 'AGOTADO' -or $t.tipo -eq 'SIN ETIQUETA')
+    $captura = ($t.tipo -eq 'PRECIOS' -or $t.tipo -eq 'AGOTADO' -or $t.tipo -eq 'SIN ETIQUETA' -or $t.tipo -eq 'CALIDAD')
     if (-not $r) {
       return @{ clase = 'clave'; tipo = $t.tipo; extra = ''; paso = (-not $captura -and $t.tipo -ne 'PRECIOS OK') }
     }
@@ -562,8 +617,12 @@ function AnalizaLinea([string]$n, [string]$o, $Tie) {
 # $sigPaso: tienda que el remitente acaba de mandar sola ("ZGE" y en otro mensaje "Entrada").
 # $sigEnt: tienda a la que el remitente acaba de dar ENTRADA (para un "Antes" mandado sin siglas).
 # Deja en $script:TiendaSola las siglas cuando el mensaje fue solo una tienda.
+# Lo de la competencia va aparte: $script:Competencia (listas de precios de otra cadena, con sus renglones) y
+# $script:CompPasos (entradas y salidas de esos chequeos). No son capturas de una tienda del rutero.
 function Segmentos([string]$texto, $Tie, [string]$sigRem, [string]$sigPaso, [string]$sigEnt) {
   $script:TiendaSola = $null
+  $script:Competencia = New-Object Collections.ArrayList
+  $script:CompPasos = New-Object Collections.ArrayList
   $segs = New-Object Collections.ArrayList
   $act = $null; $ctx = $null; $espera = $false
   foreach ($linea in ($texto -split "`n")) {
@@ -577,6 +636,19 @@ function Segmentos([string]$texto, $Tie, [string]$sigRem, [string]$sigPaso, [str
       $n = $n.Insert($i, ' '); $o = $o.Insert($i, ' ')
     }
     $a = AnalizaLinea $n $o $Tie
+    $lc = LineaCompetencia $n $Tie
+    # Un paso o una captura de una tienda del rutero que solo menciona a la otra cadena sigue siendo de esa tienda
+    # ("Salida ZTL, voy al xalapeno"). "ZTL XALAPENO PRECIOS" y "ZTL precios xalapeno" si son la lista de la cadena.
+    if ($lc -and $a -and $a.clase -eq 'seg' -and ($lc.clase -eq 'paso' -or ($a.tipo -ne 'REPORTE' -and $a.tipo -ne 'PRECIOS'))) { $lc = $null }
+    if ($lc) {
+      if ($lc.clase -eq 'lista') {
+        $act = @{ siglas = $lc.siglas; tipo = 'COMPETENCIA'; cadena = $lc.cadena; sucursal = $lc.sucursal; extra = ''; cuerpo = (New-Object Collections.ArrayList) }
+        [void]$script:Competencia.Add($act)
+      }
+      else { [void]$script:CompPasos.Add($lc); $act = $null }
+      $espera = $false
+      continue
+    }
     if ($a -and $a.clase -eq 'seg') {
       $act = @{ siglas = $a.siglas; tipo = $a.tipo; extra = $a.extra; cuerpo = (New-Object Collections.ArrayList) }
       [void]$segs.Add($act); $ctx = $a.siglas; $espera = $false
@@ -765,7 +837,11 @@ function LineaProducto([string]$orig, $guia, $guiaFichas, $enMensaje) {
   }
   elseif ($n -match 'SINALOA') { $codigo = 'ARROZ SINALOA'; $nota = U 'Sin c\u00f3digo en el mensaje: arroz a granel.' }
   else {
-    $c = PorNombre $n $guiaFichas
+    # config.productos: nombres con que escriben un producto ("AVENA EN OJUELA", "LENTEJA CHICA")
+    $c = $null
+    $ka = ClaveNombre (NombreSuelto $n)
+    if ($script:AliasProd -and $ka -and $script:AliasProd.ContainsKey($ka)) { $c = [string]$script:AliasProd[$ka] }
+    if (-not $c) { $c = PorNombre $n $guiaFichas }
     if ($c) { $codigo = $c; $nota = U 'Sin c\u00f3digo en el mensaje: se asign\u00f3 por el nombre.' }
     else {
       if ($null -eq $men -and $null -eq $may) { return $null }
@@ -888,6 +964,172 @@ function ResolverRemitentes($uso, $db, $Tie, $avisos) {
   return $mapa
 }
 
+# ---------------------------------------------------------------- Listas de la competencia y fichas de calidad
+
+$ReCodigo = New-Object regex '(?<![\d.,$])\d{6,9}(?!\d)'
+$ReTamano = New-Object regex '(?<![\d.,])\d+(?:[.,]\d+)?\s*(?:KGS?|KILOS?|GRS?|GRAMOS?|G|HR|PGR|ML|LTS?|L|PZAS?|PZ|PIEZAS?)(?![A-Z])'
+$RePrecio = New-Object regex '(?<![\d.,])\d{1,5}(?:[.,]\d{1,2}|\.\s\d{2}(?!\d))?(?!\d)'
+
+# El renglon con los codigos y los tamanos ("900 gr", "1kg") en blanco, sin mover lo demas de lugar:
+# los numeros que quedan son precios.
+function Mascara([string]$n) {
+  $t = $ReCodigo.Replace($n, $EvBlancos)
+  $t = $ReTamano.Replace($t, $EvBlancos)
+  return [regex]::Replace($t, '(?<!\d)7\s*SEMILLAS', $EvBlancos)
+}
+
+function ValorPrecio([string]$s) { return [decimal]::Parse(($s -replace '\s', '').Replace(',', '.'), $Inv) }
+
+# Nombre de producto como lo escribieron, sin precios, codigo ni signos sueltos.
+function NombreEscrito([string]$s) {
+  $t = $ReCodigo.Replace($s, ' ')
+  $t = ([regex]::Replace($t, '[\s.:,;$/\-]+$', '') -replace '^[\s.:,;$/\-]+', '' -replace '\s+', ' ').Trim()
+  if ($t.Length -gt 1) { $t = $t.Substring(0, 1).ToUpperInvariant() + $t.Substring(1) }
+  return (Recorte $t 70)
+}
+
+# Productos de una lista de precios de la competencia. Cada renglon trae el codigo de la guia o el nombre y uno
+# o dos precios. Un nombre sin precio se une con el renglon de puros numeros que le sigue; dos productos en un
+# renglon se separan. Devuelve @{ codigo ('' si no hay equivalente en la guia); producto; men; may; texto; nota }.
+function ProductosCompetencia($lineas, $guia, $guiaFichas, $alias) {
+  $res = New-Object Collections.ArrayList
+  $ls = New-Object Collections.ArrayList
+  foreach ($l in $lineas) {
+    $o = ([regex]::Replace([string]$l, '[*_~`]', '')).Normalize([Text.NormalizationForm]::FormC).Trim()
+    if (-not $o) { continue }
+    $n = Limpio $o
+    if ($n.Length -ne $o.Length) { $o = $n }
+    if ($n -notmatch '[A-Z]{2}' -and $n -notmatch '\d{6,9}' -and $ls.Count -gt 0 -and -not $ls[$ls.Count - 1].conPrecio) {
+      $u = $ls[$ls.Count - 1]
+      $u.o = $u.o + ' ' + $o; $u.n = $u.n + ' ' + $n; $u.conPrecio = $true
+      continue
+    }
+    [void]$ls.Add(@{ o = $o; n = $n; conPrecio = $RePrecio.IsMatch((Mascara $n)) })
+  }
+  $enMsg = @{}
+  foreach ($x in $ls) { foreach ($c in $ReCodigo.Matches($x.n)) { if ($guia.ContainsKey($c.Value)) { $enMsg[$c.Value] = 1 } } }
+  foreach ($x in $ls) {
+    $mask = Mascara $x.n
+    $ps = $RePrecio.Matches($mask)
+    if ($ps.Count -eq 0) { continue }
+    # trozos: [inicio, donde empieza su primer precio, fin, precios]
+    $trozos = New-Object Collections.ArrayList
+    $ini = 0; $fin = 0; $primero = -1
+    $vals = New-Object Collections.ArrayList
+    foreach ($p in $ps) {
+      if ($vals.Count -gt 0) {
+        $g = [regex]::Match($mask.Substring($fin, $p.Index - $fin), '[A-Z]{3}')
+        if ($g.Success) {
+          [void]$trozos.Add(@{ ini = $ini; precio = $primero; fin = $fin; vals = $vals })
+          $ini = $fin + $g.Index; $primero = -1
+          $vals = New-Object Collections.ArrayList
+        }
+      }
+      if ($primero -lt 0) { $primero = $p.Index }
+      [void]$vals.Add((ValorPrecio $p.Value))
+      $fin = $p.Index + $p.Length
+    }
+    [void]$trozos.Add(@{ ini = $ini; precio = $primero; fin = $fin; vals = $vals })
+    foreach ($t in $trozos) {
+      $nn = $x.n.Substring($t.ini, $t.precio - $t.ini)
+      $no = $x.o.Substring($t.ini, $t.precio - $t.ini)
+      $men = $t.vals[0]; $may = $null
+      if ($t.vals.Count -gt 1) { $may = $t.vals[1] }
+      $cod = ''; $nota = ''
+      $cm = $ReCodigo.Match($nn)
+      $nombre = NombreEscrito $no
+      if ($cm.Success) {
+        $e = $cm.Value
+        if ($guia.ContainsKey($e)) { $cod = $e }
+        else {
+          $c2 = CorrigeCodigo $e $guia $men $may $enMsg
+          if ($c2) { $cod = $c2; $nota = 'C' + [char]0xF3 + 'digo corregido: el mensaje dice ' + $e + '.' }
+          else { $nota = 'C' + [char]0xF3 + 'digo que no est' + [char]0xE1 + ' en la gu' + [char]0xED + 'a: ' + $e + '.'; if (-not $nombre) { $nombre = $e } }
+        }
+      }
+      else {
+        $k = ClaveNombre (Mascara $nn)
+        if (-not $k) { continue }
+        if ($alias -and $alias.ContainsKey($k)) { $cod = [string]$alias[$k] }
+        elseif ($nn -match 'SINALOA') { $cod = 'ARROZ SINALOA' }
+        else { $c3 = PorNombre $nn $guiaFichas; if ($c3) { $cod = $c3 } }
+      }
+      [void]$res.Add(@{ codigo = $cod; producto = $nombre; men = $men; may = $may; texto = (Recorte $x.o.Substring($t.ini, $t.fin - $t.ini) 120); nota = $nota })
+    }
+  }
+  return , $res
+}
+
+# Renglones de la tabla "competencia": fecha, hora, cadena, sucursal, siglas (tienda de Zorro con la que se
+# compara, si se sabe), promotor, codigo, producto como lo escribieron, menudeo, mayoreo, renglon original, nota.
+function AgregaCompetencia($lineas, $m, [string]$cadena, [string]$suc, [string]$siglas, [string]$prom, $guia, $guiaFichas, $alias, $nComp) {
+  $filas = New-Object Collections.ArrayList
+  foreach ($p in (ProductosCompetencia $lineas $guia $guiaFichas $alias)) {
+    $r = @($m.fecha, $m.hora, $cadena, $suc, $siglas, $prom, $p.codigo, $p.producto, $p.men, $p.may, $p.texto, $p.nota)
+    [void]$nComp.Add($r); [void]$filas.Add($r)
+  }
+  return , $filas
+}
+
+function ClaveCompetencia($r) { return (($r[0..2] -join '|') + '|' + $r[5] + '|' + $r[6] + '|' + $r[7] + '|' + (TextoNum $r[8]) + '|' + (TextoNum $r[9])) }
+
+# Mensaje de CALIDAD: una comparativa de calidad-precio contra otra marca, lista para volverse ficha.
+#   ZTL. Calidad. 9201816          (tienda, la palabra y el codigo de nuestro producto)
+#   Nuestro. 181                   (nuestro precio)
+#   Alazan. 230.90 203.60          (la otra marca y su precio: menudeo y, si hay, mayoreo)
+#   Alazan. Viene deshidratado...  (comentario)
+# Se pueden poner varios productos en el mismo mensaje: cada codigo empieza otro.
+# Devuelve una lista de @{ codigo; escrito; propio; marca; men; may; nota }.
+function FichasCalidad($lineas, $guia, $marcas) {
+  $res = New-Object Collections.ArrayList
+  $act = $null
+  foreach ($l in $lineas) {
+    $o = ([regex]::Replace([string]$l, '[*_~`]', '')).Normalize([Text.NormalizationForm]::FormC).Trim()
+    if (-not $o) { continue }
+    $n = Limpio $o
+    if ($n.Length -ne $o.Length) { $o = $n }
+    $mask = Mascara $n
+    $ps = $RePrecio.Matches($mask)
+    $cm = $ReCodigo.Match($n)
+    if ($cm.Success) {
+      $e = $cm.Value; $cod = $e
+      if (-not $guia.ContainsKey($e)) { $c2 = CorrigeCodigo $e $guia $null $null $null; if ($c2) { $cod = $c2 } }
+      $act = @{ codigo = $cod; escrito = $e; propio = $null; marca = ''; men = $null; may = $null; nota = ''; ult = '' }
+      [void]$res.Add($act)
+      if ($ps.Count -gt 0) { $act.propio = ValorPrecio $ps[0].Value; $act.ult = 'propio' }   # "9201811 180"
+      continue
+    }
+    if (-not $act) { continue }
+    if ($n -notmatch '[A-Z]{3}') {
+      # renglon de puros numeros: el mayoreo que quedo abajo ("Alazan. 230.90" y en otro renglon "203.60")
+      if ($ps.Count -gt 0 -and $act.ult -eq 'rival' -and $null -eq $act.may) { $act.may = ValorPrecio $ps[0].Value }
+      elseif ($ps.Count -gt 0 -and $act.ult -eq '' -and $null -eq $act.propio) { $act.propio = ValorPrecio $ps[0].Value; $act.ult = 'propio' }
+      continue
+    }
+    if ($n -match '^[^A-Z0-9]*NUESTR[OA]S?(?![A-Z])') {
+      if ($ps.Count -gt 0) { $act.propio = ValorPrecio $ps[0].Value; $act.ult = 'propio' }
+      else { $act.nota = ($act.nota + ' ' + $o).Trim() }
+      continue
+    }
+    if ($ps.Count -gt 0 -and $null -eq $act.men) {
+      $antes = $o.Substring(0, $ps[0].Index)
+      $pal = [regex]::Matches((Limpio $antes), '[A-Z]{2,}')
+      if ($pal.Count -ge 1 -and $pal.Count -le 4) {
+        $marca = ([regex]::Replace($antes, '[\s.:,;$/\-]+$', '') -replace '^[\s.:,;$/\-]+', '').Trim()
+        $marca = TituloDe $marca
+        foreach ($mk in $marcas) { if ((Limpio ([string]$mk)) -eq (Limpio $marca)) { $marca = [string]$mk } }
+        $act.marca = $marca
+        $act.men = ValorPrecio $ps[0].Value
+        if ($ps.Count -gt 1) { $act.may = ValorPrecio $ps[1].Value }
+        $act.ult = 'rival'
+        continue
+      }
+    }
+    $act.nota = ($act.nota + ' ' + $o).Trim()
+  }
+  return , $res
+}
+
 # ---------------------------------------------------------------- Cargar
 
 function Visita($vis, [string]$fecha, [string]$siglas, [string]$prom) {
@@ -911,7 +1153,19 @@ function AgregaPrecios($lineas, $m, [string]$siglas, [string]$prom, $guia, $guia
   $n = 0
   $orig = Recorte $m.texto 300
   $enMsg = CodigosEn $lineas $guia
+  # Precio partido en dos renglones: "9200535 20.70" y abajo "18.70", o el codigo solo y abajo "28.80 27.00".
+  # El renglon de puros numeros se une al anterior cuando a ese le falta el menudeo o el mayoreo.
+  $unidas = New-Object Collections.ArrayList
   foreach ($l in $lineas) {
+    $t = (Limpio ([string]$l)).Trim()
+    if ($unidas.Count -gt 0 -and $t -match '^[\d\s.,$/\-]+$' -and $t -match '\d' -and $t -notmatch '\d{6,9}') {
+      $ant = [string]$unidas[$unidas.Count - 1]
+      $pa = LineaProducto $ant $guia $guiaFichas $enMsg
+      if ($pa -and ($null -eq $pa.men -or $null -eq $pa.may)) { $unidas[$unidas.Count - 1] = $ant.TrimEnd() + ' ' + ([string]$l).Trim(); continue }
+    }
+    [void]$unidas.Add($l)
+  }
+  foreach ($l in $unidas) {
     $p = LineaProducto $l $guia $guiaFichas $enMsg
     if ($null -eq $p) { continue }
     [void]$nPre.Add(@($m.fecha, $m.hora, $siglas, $prom, $p.codigo, $p.men, $p.may, $orig, $p.nota))
@@ -972,6 +1226,19 @@ function Cargar([string[]]$rutas) {
   Sincronizar
   $db = AbrirBase
   foreach ($k in 'rutero', 'precios', 'visitas', 'faltantes', 'bitacora') { $db[$k] = Lista $db[$k] }
+  foreach ($k in 'competencia', 'calidad') { if ($db.ContainsKey($k)) { $db[$k] = Lista $db[$k] } else { $db[$k] = New-Object Collections.ArrayList } }
+  # config.productos: nombres con que escriben un producto -> codigo de la guia ("AVENA EN OJUELA" -> 9205017).
+  # config.marcas: como se escribe cada marca de la competencia ("Alazan" con su acento).
+  # config.fichasCargadas: fichas de calidad que ya se crearon desde un chat; si se quitan en la pagina no vuelven.
+  $aliasProd = @{}
+  if ($db['config'].ContainsKey('productos') -and $null -ne $db['config']['productos']) {
+    foreach ($k in @($db['config']['productos'].Keys)) { $aliasProd[(ClaveNombre ([string]$k))] = [string]$db['config']['productos'][$k] }
+  }
+  $script:AliasProd = $aliasProd
+  $marcas = @()
+  if ($db['config'].ContainsKey('marcas') -and $null -ne $db['config']['marcas']) { $marcas = @($db['config']['marcas']) }
+  $fichasCargadas = New-Object Collections.ArrayList
+  if ($db['config'].ContainsKey('fichasCargadas') -and $null -ne $db['config']['fichasCargadas']) { foreach ($x in $db['config']['fichasCargadas']) { [void]$fichasCargadas.Add([string]$x) } }
 
   foreach ($ruta in $rutas) {
     $ruta = (Resolve-Path -LiteralPath $ruta).Path
@@ -1007,10 +1274,12 @@ function Cargar([string[]]$rutas) {
         if ($min -ge 0 -and $min -le 2) { $sp = $sola[$m.remitente].sig }
       }
       $m.segs = Segmentos $m.texto $Tie $sr $sp $se
+      $m.comp = $script:Competencia; $m.compPasos = $script:CompPasos
+      if ($m.comp.Count -gt 0 -and -not $uso.ContainsKey($m.remitente)) { $uso[$m.remitente] = @{ total = 0; sig = @{} } }
       if ($script:TiendaSola) { $sola[$m.remitente] = @{ sig = $script:TiendaSola; dt = $m.dt } }
       foreach ($s in $m.segs) { if ($s.tipo -eq 'ENTRADA') { $ent[$m.remitente] = @{ sig = $s.siglas; dt = $m.dt } } }
       if ($m.segs.Count -eq 0) {
-        if ($Ignorados -and $m.texto -and -not $script:TiendaSola) { [IO.File]::AppendAllText($Ignorados, "$($m.fecha) $($m.hora) | $($m.remitente) | " + (Recorte $m.texto 400) + "`r`n", $Utf8) }
+        if ($Ignorados -and $m.texto -and -not $script:TiendaSola -and $m.comp.Count -eq 0 -and $m.compPasos.Count -eq 0) { [IO.File]::AppendAllText($Ignorados, "$($m.fecha) $($m.hora) | $($m.remitente) | " + (Recorte $m.texto 400) + "`r`n", $Utf8) }
         continue
       }
       $conCaptura++
@@ -1026,15 +1295,33 @@ function Cargar([string[]]$rutas) {
     $vis = @{}
     $nPre = New-Object Collections.ArrayList
     $nFal = New-Object Collections.ArrayList
+    $nComp = New-Object Collections.ArrayList
+    $nCal = New-Object Collections.ArrayList
     $est = @{}
     foreach ($m in $msgs) {
       $rem = $m.remitente
       if (-not $rem -or -not $mapa.ContainsKey($rem)) { continue }
       $prom = $mapa[$rem]
-      if (-not $est.ContainsKey($rem)) { $est[$rem] = @{ ev = (New-Object Collections.ArrayList); cap = $null; capDt = $null; pend = $null } }
+      if (-not $est.ContainsKey($rem)) { $est[$rem] = @{ ev = (New-Object Collections.ArrayList); cap = $null; capDt = $null; pend = $null; comp = $null; lugar = @{} } }
       $e = $est[$rem]
 
+      # Chequeo de precios en otra cadena: no es una visita ni un precio de Zorro; va a la tabla "competencia".
+      # La sucursal sale del encabezado o de la entrada o salida que ese remitente dio ese dia en esa cadena.
+      foreach ($cp in $m.compPasos) { if ($cp.sucursal) { $e.lugar[$cp.cadena] = @{ suc = $cp.sucursal; fecha = $m.fecha } } }
+      foreach ($c in $m.comp) {
+        $suc = $c.sucursal
+        if (-not $suc -and $e.lugar.ContainsKey($c.cadena) -and $e.lugar[$c.cadena].fecha -eq $m.fecha) { $suc = $e.lugar[$c.cadena].suc }
+        # Tienda de Zorro con la que se compara: la del encabezado ("ZTL XALAPENO PRECIOS") o la de la lista de
+        # PRECIOS que el mismo remitente mando hasta 5 minutos antes o despues.
+        $sig = $c.siglas
+        if (-not $sig -and $e.cap -and $e.cap.tipo -eq 'PRECIOS' -and ($m.dt - $e.capDt).TotalMinutes -le 5) { $sig = $e.cap.siglas }
+        $filas = AgregaCompetencia $c.cuerpo $m $c.cadena $suc $sig $prom $guia $guiaFichas $aliasProd $nComp
+        if ($filas.Count -gt 0) { $e.comp = @{ cadena = $c.cadena; suc = $suc; siglas = $sig; dt = $m.dt; filas = $filas } }
+        elseif ($c.cuerpo.Count -gt 1) { [void]$avisos.Add("$($m.fecha) $($m.hora): lista de precios de $($c.cadena) sin productos que se puedan leer.") }
+      }
+
       if ($m.segs.Count -eq 0) {
+        if ($m.comp.Count -gt 0) { continue }
         if ($m.fotos -gt 0 -and -not $m.texto) {
           # Foto sin texto: se reparte al final, con el paso mas cercano del mismo promotor.
           # La foto con sello de ubicacion no es de anaquel: no se reparte. Tampoco la que trae otro comentario.
@@ -1043,6 +1330,16 @@ function Cargar([string[]]$rutas) {
         elseif ($m.texto -and $m.fotos -eq 0) {
           # Renglones de producto mandados aparte, antes o despues del mensaje de PRECIOS o FALTANTES
           $lin = @($m.texto -split "`n" | Where-Object { $_.Trim() })
+          # Mas renglones de la lista de la competencia que ese remitente acaba de mandar (sin encabezado)
+          if ($e.comp -and ($m.dt - $e.comp.dt).TotalMinutes -le 3 -and $lin.Count -ge 2 -and ($lin[0] -notmatch '^\W{0,3}\d{6,9}(?!\d)')) {
+            $pc = ProductosCompetencia $lin $guia $guiaFichas $aliasProd
+            if ($pc.Count -ge 2 -and $pc.Count -ge (0.6 * $lin.Count)) {
+              $mas = AgregaCompetencia $lin $m $e.comp.cadena $e.comp.suc $e.comp.siglas $prom $guia $guiaFichas $aliasProd $nComp
+              foreach ($r in $mas) { [void]$e.comp.filas.Add($r) }
+              $e.comp.dt = $m.dt
+              continue
+            }
+          }
           # "ZNZ" y debajo solo codigos: sigue la lista que el remitente acaba de mandar de esa misma tienda
           if ($lin.Count -gt 1 -and $e.cap) {
             $l0 = ([string]$lin[0]).Trim()
@@ -1073,6 +1370,46 @@ function Cargar([string[]]$rutas) {
           $txt = ($lineas -join ' / ')
           if ($txt -match '\p{L}{3}') {
             [void]$nFal.Add(@($m.fecha, $m.hora, $s.siglas, $prom, 'REPORTE', '', (Recorte $txt 600), '', (Categoria (Limpio $txt))))
+          }
+          [void]$e.ev.Add(@{ tipo = 'otro'; dt = $m.dt }); $e.cap = $null
+          continue
+        }
+
+        if ($s.tipo -eq 'CALIDAD') {
+          # Comparativa de calidad-precio: cada producto del mensaje queda como una ficha sin fotos (se agregan
+          # despues en la pagina). Si el mensaje no trae el formato, se guarda como un reporte de la tienda.
+          $hechas = 0
+          foreach ($fc in (FichasCalidad $lineas $guia $marcas)) {
+            if (-not $guia.ContainsKey($fc.codigo)) {
+              [void]$avisos.Add("$($m.fecha) $($m.hora) $($s.siglas): CALIDAD con un c" + [char]0xF3 + "digo que no est" + [char]0xE1 + " en la gu" + [char]0xED + "a ($($fc.escrito)).")
+              continue
+            }
+            if ($null -eq $fc.men -and -not $fc.nota) { continue }
+            $marca = $fc.marca
+            $nota = ([regex]::Replace($fc.nota, '\s*,\s*', ', ') -replace '\s+([.;:])', '$1' -replace '\s+', ' ').Trim()
+            if ($marca -and $nota -and (Limpio $nota).StartsWith((Limpio $marca))) {
+              $resto = ($nota.Substring($marca.Length) -replace '^[\s.:,;\-]+', '')
+              if ($resto) { $nota = $marca + ': ' + $resto.Substring(0, 1).ToLowerInvariant() + $resto.Substring(1) }
+            }
+            if ($nota -and $nota -notmatch '[.!?]$') { $nota += '.' }
+            if ($null -ne $fc.may -and $marca) { $nota = ($nota + ' Mayoreo de ' + $marca + ': $' + ([double]$fc.may).ToString('0.00', $Inv) + '.').Trim() }
+            $pr = New-Object 'Collections.Generic.Dictionary[string,object]'
+            $pr['precio'] = NumLimpio $fc.propio; $pr['estrellas'] = $null
+            $rv = New-Object 'Collections.Generic.Dictionary[string,object]'
+            $rv['cadena'] = $marca; $rv['producto'] = (([string]$guia[$fc.codigo][3]) -replace '\s+a granel.*$', '')
+            $rv['precio'] = NumLimpio $fc.men; $rv['estrellas'] = $null
+            $f = New-Object 'Collections.Generic.Dictionary[string,object]'
+            $f['id'] = 'c' + $m.fecha.Replace('-', '') + $s.siglas.ToLowerInvariant() + $fc.codigo
+            $f['codigo'] = $fc.codigo; $f['siglas'] = $s.siglas; $f['fecha'] = $m.fecha
+            $f['propio'] = $pr; $f['rival'] = $rv; $f['fotos'] = @(); $f['nota'] = (Recorte $nota 160)
+            [void]$nCal.Add($f)
+            $hechas++
+          }
+          if ($hechas -eq 0) {
+            $txt = ('Calidad ' + ($lineas -join ' / ')).Trim()
+            if (($lineas -join ' ') -match '\p{L}{3}') {
+              [void]$nFal.Add(@($m.fecha, $m.hora, $s.siglas, $prom, 'REPORTE', '', (Recorte $txt 600), '', (Categoria (Limpio $txt))))
+            }
           }
           [void]$e.ev.Add(@{ tipo = 'otro'; dt = $m.dt }); $e.cap = $null
           continue
@@ -1117,6 +1454,11 @@ function Cargar([string[]]$rutas) {
             }
             [void]$e.ev.Add(@{ tipo = 'otro'; dt = $m.dt })
             $e.cap = @{ tipo = 'PRECIOS'; siglas = $s.siglas }; $e.capDt = $m.dt
+            # La lista de la competencia que mando justo antes se compara con esta tienda
+            if ($e.comp -and -not $e.comp.siglas -and ($m.dt - $e.comp.dt).TotalMinutes -ge 0 -and ($m.dt - $e.comp.dt).TotalMinutes -le 5) {
+              $e.comp.siglas = $s.siglas
+              foreach ($r in $e.comp.filas) { $r[4] = $s.siglas }
+            }
           }
           default {
             $n = AgregaFaltantes $s.tipo $lineas $m $s.siglas $prom $guia $guiaFichas $nFal
@@ -1171,6 +1513,7 @@ function Cargar([string[]]$rutas) {
       $nombre = [string]$db['remitentes'][$k]
       foreach ($t in 'precios', 'faltantes') { foreach ($r in $db[$t]) { if ($r[3] -eq $k) { $r[3] = $nombre } } }
       foreach ($r in $db['visitas']) { if ($r[2] -eq $k) { $r[2] = $nombre } }
+      foreach ($r in $db['competencia']) { if ($r[5] -eq $k) { $r[5] = $nombre } }
     }
 
     # Correcciones a mano que deben sobrevivir a cada carga. Los chats se exportan completos y traen otra vez
@@ -1204,6 +1547,21 @@ function Cargar([string[]]$rutas) {
         }
       }
     }
+    # Precio mal tecleado: { "fecha", "promotor", "siglas", "codigo", "decia", "menudeo", "mayoreo", "nota" }.
+    # Cambia el precio de ese producto en lo recien leido ("23073" por "23.73"). "decia" es el menudeo que trae el
+    # mensaje: asi solo se corrige ese renglon.
+    foreach ($co in $corr) {
+      if (-not $co.ContainsKey('codigo') -or -not $co['codigo']) { continue }
+      foreach ($r in $nPre) {
+        if ($r[0] -ne [string]$co['fecha'] -or $r[3] -ne [string]$co['promotor'] -or $r[2] -ne [string]$co['siglas'] -or $r[4] -ne [string]$co['codigo']) { continue }
+        if ($co.ContainsKey('decia') -and $null -ne $co['decia'] -and (TextoNum $r[5]) -ne (TextoNum $co['decia'])) { continue }
+        if ($co.ContainsKey('menudeo') -and $null -ne $co['menudeo']) { $r[5] = $co['menudeo'] }
+        if ($co.ContainsKey('mayoreo') -and $null -ne $co['mayoreo']) { $r[6] = $co['mayoreo'] }
+        $nt = ''
+        if ($co.ContainsKey('nota')) { $nt = [string]$co['nota'] }
+        if ($nt -and ([string]$r[8]).IndexOf($nt) -lt 0) { $r[8] = (([string]$r[8]) + ' ' + $nt).Trim() }
+      }
+    }
 
     # Mezclar con la base. Los chats se exportan completos cada vez: lo ya cargado no se duplica.
     $idx = @{}
@@ -1223,6 +1581,30 @@ function Cargar([string[]]$rutas) {
       if ($idx.ContainsKey($k)) { continue }
       $idx[$k] = 1; [void]$db['faltantes'].Add($r); $sumFal++
     }
+    $idx = @{}
+    foreach ($r in $db['competencia']) { $idx[(ClaveCompetencia $r)] = 1 }
+    $sumComp = 0
+    foreach ($r in $nComp) {
+      $r[8] = NumLimpio $r[8]; $r[9] = NumLimpio $r[9]
+      $k = ClaveCompetencia $r
+      if ($idx.ContainsKey($k)) { continue }
+      $idx[$k] = 1; [void]$db['competencia'].Add($r); $sumComp++
+    }
+    # Fichas de calidad-precio: una por tienda, dia y producto. La que ya se creo una vez no se vuelve a crear,
+    # aunque el chat la traiga de nuevo: en la pagina pudo cambiar (fotos, precios) o haberse quitado.
+    # Tampoco se crea si en la pagina ya hicieron la ficha de ese producto, en esa tienda y ese dia.
+    $ya = @{}; $hechas = @{}
+    foreach ($f in $db['calidad']) { $ya[[string]$f['id']] = 1; $hechas["$($f['codigo'])|$($f['siglas'])|$($f['fecha'])"] = 1 }
+    foreach ($x in $fichasCargadas) { $ya[$x] = 1 }
+    $sumCal = 0; $anotadas = 0
+    foreach ($f in $nCal) {
+      $id = [string]$f['id']
+      if ($ya.ContainsKey($id)) { continue }
+      $ya[$id] = 1; [void]$fichasCargadas.Add($id); $anotadas++
+      if ($hechas.ContainsKey("$($f['codigo'])|$($f['siglas'])|$($f['fecha'])")) { continue }
+      [void]$db['calidad'].Add($f); $sumCal++
+    }
+    if ($anotadas -gt 0) { $db['config']['fichasCargadas'] = $fichasCargadas.ToArray() }
     $ivis = @{}
     foreach ($r in $db['visitas']) { $ivis["$($r[0])|$($r[1])|$($r[2])"] = $r }
     $sumVis = 0
@@ -1246,6 +1628,7 @@ function Cargar([string[]]$rutas) {
     # repite mas tarde su entrada o su salida (ya con las siglas) y la visita quedaria con la hora del segundo aviso.
     foreach ($co in $corr) {
       if (-not $co.ContainsKey('siglas') -or -not $co['siglas']) { continue }
+      if ($co.ContainsKey('codigo') -and $co['codigo']) { continue }   # correccion de un precio (arriba)
       $k = "$($co['fecha'])|$($co['siglas'])|$($co['promotor'])"
       if (-not $ivis.ContainsKey($k)) { continue }
       $r = $ivis[$k]
@@ -1274,6 +1657,10 @@ function Cargar([string[]]$rutas) {
     Write-Host "Archivo: $($chat.nombre)"
     Write-Host "  Mensajes: $($msgs.Count) del $desde al $hasta; $conCaptura con captura."
     Write-Host "  Nuevo en la base: $sumPre precios, $sumVis visitas, $sumFal faltantes y reportes."
+    if ($sumComp -gt 0 -or $sumCal -gt 0) { Write-Host "  Competencia: $sumComp precios de otras cadenas. Fichas de calidad-precio nuevas (sin fotos): $sumCal." }
+    $sinCod = 0
+    foreach ($r in $nComp) { if (-not $r[6]) { $sinCod++ } }
+    if ($sinCod -gt 0) { Write-Host "  De la competencia, $sinCod renglones sin producto igual en la guia (se guardan con el nombre que escribieron)." }
     foreach ($a in $avisos) { Write-Host "  Aviso: $a" }
   }
 
@@ -1453,6 +1840,9 @@ switch ($Accion.ToLowerInvariant()) {
     Write-Host "Actualizada: $($db['actualizado'])"
     Write-Host "Guia: $(@($db['guia']).Count) productos. Rutero: $(@($db['rutero']).Count) filas."
     Write-Host "Capturas: $(@($db['precios']).Count) precios, $(@($db['visitas']).Count) visitas, $(@($db['faltantes']).Count) faltantes y reportes."
+    $nComp = 0; if ($db.ContainsKey('competencia')) { $nComp = @($db['competencia']).Count }
+    $nCal = 0; if ($db.ContainsKey('calidad')) { $nCal = @($db['calidad']).Count }
+    Write-Host "Competencia: $nComp precios de otras cadenas. Fichas de calidad-precio: $nCal."
     Write-Host "Cargas: $(@($db['bitacora']).Count)"
     foreach ($b in $db['bitacora']) { Write-Host "  $($b[0])  $($b[1])  $($b[2]) a $($b[3])  +$($b[4]) precios, +$($b[5]) visitas, +$($b[6]) faltantes" }
     foreach ($k in @($db['remitentes'].Keys)) { Write-Host "  Remitente: $k = $($db['remitentes'][$k])" }

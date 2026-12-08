@@ -54,9 +54,17 @@ promotores. Se presenta en la propia página o se imprime a PDF (una lámina por
   cuando el periodo elegido coincide exacto; si no hay, redacta los puntos sola con los números.
   Los números de las frases deben salir de la página (periodo exacto), no de memoria: en la copia de práctica,
   `Calculo.periodo(Calculo.preparar(db), desde, hasta)`.
-  Ejemplo de cómo se aplicó: `privado/analisis-20261204.json` (reglas por texto + resumen de cada periodo). Se
-  escribe un resumen para todo lo cargado, otro para la semana (lunes al último día) y otro para los días nuevos.
-  Si el último día viene incompleto, decirlo en la primera frase; en la carga siguiente esos resúmenes se rehacen.
+  Ejemplo de cómo se aplicó: `privado/analisis-20261208.json` (reglas por texto + resumen de cada periodo). Se
+  escribe un resumen **por semana del año** (de lunes a domingo, con esas fechas exactas aunque la semana vaya a
+  medias) para cada semana que la carga toca, y otro para todo lo cargado (del primer al último día con datos).
+  Si el último día viene incompleto, decirlo en la primera frase; en la carga siguiente esos resúmenes se rehacen
+  (`quitar` en el JSON borra los periodos que ya no se reportan).
+  Cada frase de «relevante» debe ser corta (unos 200 caracteres): con cinco frases largas la lámina se desborda.
+  Después de escribirlas, medir en la copia de práctica que ninguna lámina se salga (`scrollHeight` contra `clientHeight`).
+- **Semana del año**: el usuario pidió (8-dic-2026) que los periodos se nombren siempre por la semana del año, sin
+  importar cada cuándo exporte los chats. `Calculo.semanaDelAnio` da el número (ISO: 30-nov al 6-dic-2026 = semana 49).
+  Lo muestran el selector de semana, el renglón de contexto de cada pestaña, el mapa y la presentación, que trae un
+  botón por semana y se abre en la más reciente.
 
 ## El mapa de precios
 
@@ -79,10 +87,17 @@ tienda se ve el último precio de cada producto y la semana en que se capturó, 
 
 La sección «Calidad-precio» (`js/calidad.js`) muestra fichas que comparan un producto nuestro con el de la
 competencia: foto de cada lado, precio de cada lado, calificación opcional de 1 a 5 y una frase que resume la
-comparación. El usuario las arma en la página; los chats no las alimentan.
+comparación. El usuario las arma en la página, y desde el 8-dic-2026 la carga de chats también crea fichas **sin
+fotos** para que él les agregue las imágenes con «Editar».
 
 - Las fichas viven en `calidad` de la base. `cargar`, `abrir` y `guardar` las conservan porque leen y escriben la
-  base completa; no hay que tocarlas en una carga de chats.
+  base completa.
+- **Fichas desde el chat**: un mensaje «ZTL CALIDAD» seguido de bloques (código, «Nuestro» con nuestro precio, la marca
+  rival con su precio y el comentario) crea una ficha por código (`FichasCalidad` en `base.ps1`). Las marcas rivales
+  que se reconocen están en `config.marcas`. El id es `c` + fecha + siglas + código y queda anotado en
+  `config.fichasCargadas`: si el usuario quita la ficha, la carga siguiente no la vuelve a crear. Tampoco la crea si
+  ya hay una ficha del mismo producto, tienda y día (la que él armó en la página). Si el mensaje no trae precios
+  legibles (solo texto y fotos), la ficha se agrega a mano en la lista `calidad` del JSON de ajustes de la carga.
 - Cada foto es un archivo `datos/fotos/<id>.bin`, cifrado con una llave propia de 64 bytes que va en la ficha
   (`fotos[].k`). Formato: IV (16) + HMAC-SHA256 (32) + AES-256-CBC. Como la llave va dentro de la base, cambiar la
   clave de acceso no deja fotos sin abrir. Nunca subir una foto sin cifrar.
@@ -102,6 +117,30 @@ comparación. El usuario las arma en la página; los chats no las alimentan.
   no aparezcan en ninguna ficha.
 - El precio de nuestro producto sale de `propio.precio` o, si viene vacío, de la última captura de ese código (en
   la tienda de la ficha si tiene siglas).
+
+## La pestaña de competencias
+
+La sección «Competencias» (`vCompetencia` en `js/app.js`, estilos `.vs-*`) compara los precios que los promotores
+levantan en otras cadenas contra los de Zorro. Trae un botón por cadena (Xalapeño y Scorpion siempre; las demás que
+haya en la base, como Tiendas 3B, aparecen solas) y sigue la semana elegida arriba. Sin nombres de promotores.
+
+- **Positivo / negativo** (así lo pidió el usuario el 8-dic-2026): «positivo» es a favor de Zorro (vende más barato
+  que la cadena) y «negativo» en contra (Zorro vende más caro). La diferencia es Zorro menos la cadena; se compara el
+  menudeo y, si no lo hay de los dos lados, el mayoreo.
+- **Precio de Zorro** (`competencia` dentro de `periodo`, `js/calculo.js`): si el chequeo quedó ligado a una tienda de
+  Zorro (columna `siglas`), el de esa tienda ese día o su vigente de la semana; si no, el precio más común de la
+  semana entre las tiendas que capturaron ese producto; si nadie lo capturó esa semana, la captura anterior más reciente.
+- **Cómo lo lee la carga** (`LineaCompetencia`, `ProductosCompetencia`, `AgregaCompetencia` en `base.ps1`): un renglón
+  con el nombre de la cadena y «precios» o «chequeo» («Precios Scorpion Ixtapaluca», «ZTL precios xalapeño») abre la
+  lista; debajo va un producto por renglón, con código o solo con nombre. Las cadenas están en `$Cadenas`. La sucursal
+  sale del encabezado o de la entrada que ese remitente avisó ese día en esa cadena; las siglas de Zorro, del
+  encabezado o de la lista de precios de Zorro que mandó cinco minutos antes o después.
+- Los nombres sin código se resuelven con `config.productos` (nombre como lo escriben → código de la guía). Lo que no
+  tiene producto igual en la guía (marcas empaquetadas de otra cadena) se guarda sin código y la pestaña lo lista
+  aparte, sin comparar. No adivinar equivalencias: preguntarle al usuario.
+- En cada carga, revisar en el ensayo: chequeos sin sucursal o sin tienda de Zorro (se completan en la lista
+  `competencia` del JSON de ajustes, que también deja poner una nota «por confirmar» que la pestaña muestra en
+  amarillo), nombres nuevos sin código y códigos corregidos.
 
 ## El registro de llaves
 
@@ -157,6 +196,8 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
 - `ubicaciones`: `siglas → [latitud, longitud, 1 si es aproximada]`, para el mapa.
 - `calidad`: lista de fichas `{ "id", "codigo", "siglas", "fecha", "propio": { "precio", "estrellas" }, "rival": { "cadena", "producto", "precio", "estrellas" }, "fotos": [{ "id", "k", "lado", "kb" }], "nota" }`.
 - `precios`: fecha, hora, siglas, promotor, código, menudeo, mayoreo, texto original, nota de la carga.
+- `competencia`: fecha, hora, cadena, sucursal, siglas de la tienda de Zorro con que se compara (o vacío), promotor,
+  código de la guía (vacío si no hay producto igual), producto como lo escribieron, menudeo, mayoreo, renglón original, nota.
 - `visitas`: fecha, siglas, promotor, entrada, salida, fotos antes, fotos después, precios capturados, precios OK, agotados, sin etiqueta, nota.
 - `faltantes`: fecha, hora, siglas, promotor, tipo (`AGOTADO`, `SIN ETIQUETA`, `REPORTE`), código, texto original, análisis, categoría.
 - `bitacora`: fecha de carga, archivo, mensajes desde, mensajes hasta, precios, visitas, faltantes y reportes nuevos, avisos.
@@ -166,7 +207,13 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
 - `config.correcciones`: correcciones que la carga vuelve a aplicar cada vez, porque el chat trae otra vez el mensaje
   original. Dos formas: `{ "fecha", "promotor", "de", "a", "desde", "hasta", "nota" }` cambia las siglas de lo que ese
   promotor mandó ese día (entre esas horas, si se ponen) y junta las dos visitas;
-  `{ "fecha", "promotor", "siglas", "entrada", "salida", "nota" }` fija el horario de una visita.
+  `{ "fecha", "promotor", "siglas", "entrada", "salida", "nota" }` fija el horario de una visita;
+  `{ "fecha", "promotor", "siglas", "codigo", "decia", "menudeo", "mayoreo", "nota" }` corrige un precio mal tecleado
+  (`decia` es el número como vino en el mensaje).
+- `config.productos`: nombre con que escriben un producto sin código (mayúsculas, sin acentos) → código de la guía.
+  Vale para las listas de Zorro y para las de la competencia.
+- `config.marcas`: marcas rivales que se reconocen en los mensajes de CALIDAD. `config.fichasCargadas`: ids de las
+  fichas de calidad-precio que ya creó la carga.
 - `config.llaves`: registro de llaves, lista de `{ "id", "tipo", "nombre", "creada", "vence", "renovaciones": [], "retirada" }`
   (`tipo`: `acceso` o `github-pagina`; fecha vacía = no vence / no retirada; `vence` = `"?"` = fecha todavía sin
   anotar; `"suelta": 1` = anotada a mano y aún sin ligar a un dispositivo: el que se conecte la toma).
@@ -222,14 +269,14 @@ Lo que la carga **no** hace y hay que revisar a ojo:
   `abrir` / `guardar` no dura: en la carga siguiente el renglón original vuelve a entrar junto al corregido. Los
   renglones agregados a mano (un reporte, un agotado) sí se conservan. `guardar` vuelve a contar precios y
   faltantes por visita.
-- Chequeos de precios de la competencia (otras cadenas, productos sin código de la guía): no se cargan; la página
-  no tiene dónde ponerlos. Decirle al usuario que vienen en el chat.
+- Comparaciones con la competencia escritas en texto libre, sin lista de precios («casi al mismo precio»): quedan
+  como reporte de tienda con categoría `COMPETENCIA`. Las listas de precios sí se cargan (ver «La pestaña de competencias»).
 - Cualquier `.ps1` (también los de `privado/`) debe ir en ASCII: un acento escrito tal cual se daña al guardar.
 
 ## Revisión de cada carga (segunda carga: 27 de noviembre al 4 de diciembre de 2026)
 
 Cada carga deja su guion en `privado/carga-AAAAMMDD.ps1`, con los ajustes a mano en `privado/carga-AAAAMMDD.json` y
-el análisis en `privado/analisis-AAAAMMDD.json` (copiar los del 4-dic-2026). `-Ensayo` lo corre sobre una copia de la
+el análisis en `privado/analisis-AAAAMMDD.json` (copiar los del 8-dic-2026, que ya traen competencia y fichas). `-Ensayo` lo corre sobre una copia de la
 base real con la clave de prueba (`privado\prueba.js`); `-SoloAnalisis` no vuelve a cargar los chats. Orden: ensayo,
 comparar contra lo publicado, revisar en `?prueba=1`, y solo entonces la base real.
 
@@ -246,6 +293,12 @@ Qué mirar en el ensayo, además de los avisos:
   hora del segundo aviso. Corregir el horario.
 - **Reportes sin siglas** entre dos mensajes de la misma tienda: agregarlos a mano (lista `reportes` del JSON).
 - **Lo que no se puede saber**: se deja como lo escribieron y se le avisa al usuario; no adivinar.
+- **Precios partidos en dos renglones** (el mayoreo, o los dos precios, en el renglón siguiente): la carga los junta.
+  Un precio sin punto («23073») se corrige con la forma de precio de `config.correcciones`.
+- **Dos listas de precios de la misma tienda con minutos de diferencia y valores distintos**: vale la última, como
+  siempre; avisarle al usuario, porque una de las dos puede ser de otra tienda o de la competencia.
+- Desde la tercera carga (8-dic-2026) la exportación ya no trae el chat completo: empezó el 3 de diciembre. Los días
+  anteriores siguen en la base; la carga solo agrega.
 - **Si el usuario aclara una duda después de publicar**: la corrección de `config.correcciones` solo actúa sobre lo
   que la carga lee del chat, no sobre lo ya cargado. Agregarla al JSON de ajustes de esa carga y correr el guion con
   `-SoloAnalisis` (primero con `-Ensayo`): su función `Renombrar` cambia también los renglones que ya están en la

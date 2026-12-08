@@ -94,18 +94,20 @@
   // ------------------------------------------------------------ estado
   const estado = {
     db: null, B: null, S: null, lunes: null, vista: 'precios',
-    f: { tienda: null, sentido: 'todos', razon: 'TODAS', estadoProd: 'todos', q: '', tipoFal: 'todos', razonFal: 'TODAS', tabla: 'precios', qBase: '', limite: 200 },
+    f: { tienda: null, sentido: 'todos', razon: 'TODAS', estadoProd: 'todos', q: '', tipoFal: 'todos', razonFal: 'TODAS', cadena: null, tabla: 'precios', qBase: '', limite: 200 },
     abiertos: new Set(),
     rut: null,      // copia del rutero mientras se edita: { filas, vacios, descartar }
     aviso: '',      // mensaje que se muestra una vez arriba del rutero
     llaves: null, sobre: null,
   };
-  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['calidad', 'Calidad-precio'], ['mapa', 'Mapa'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['rutero', 'Rutero'], ['presentacion', 'Presentación'], ['base', 'Base de datos'], ['llaves', 'Llaves']];
+  const VISTAS = [['precios', 'Precios'], ['productos', 'Productos'], ['competencia', 'Competencias'], ['calidad', 'Calidad-precio'], ['mapa', 'Mapa'], ['cumplimiento', 'Cumplimiento'], ['faltantes', 'Faltantes y reportes'], ['rutero', 'Rutero'], ['presentacion', 'Presentación'], ['base', 'Base de datos'], ['llaves', 'Llaves']];
 
+  // La semana se nombra siempre por su número del año (de lunes a domingo), sin importar cada cuándo se exporten los chats.
+  const numSemana = lunes => Calculo.semanaDelAnio(lunes).n;
   function contexto() {
     const S = estado.S;
     const hasta = S.corte ? `Datos hasta el ${fecha(S.corte, fLarga)}.` : 'Sin datos cargados en esta semana.';
-    return `<p class="contexto">Semana del ${rangoSemana(S.lunes, true)}. ${hasta}</p>`;
+    return `<p class="contexto"><b>Semana ${numSemana(S.lunes)} del año:</b> ${rangoSemana(S.lunes, true)}. ${hasta}</p>`;
   }
 
   // ------------------------------------------------------------ Precios
@@ -468,12 +470,94 @@
     </div>`;
   }
 
+  // ------------------------------------------------------------ Competencias
+  // Precios que los promotores levantan en otras cadenas, contra el precio de Zorro del mismo producto.
+  // «Positivo» es a favor de Zorro (vende más barato); «negativo», en contra (vende más caro). Sigue la semana elegida.
+  const CADENAS_FIJAS = ['Xalapeño', 'Scorpion'];
+  const VEREDICTO = { positivo: ['bien', 'Positivo'], negativo: ['falta', 'Negativo'], igual: ['nada', 'Mismo precio'] };
+  const conSigno = v => (Math.abs(v) < 0.005 ? dinero(0) : (v > 0 ? '+' : '−') + dinero(Math.abs(v)));
+  // menudeo en grande y mayoreo abajo; cuando solo hay un precio, ese
+  const dosPrecios = (men, may) => (men == null && may == null ? '—'
+    : `<b>${dinero(men != null ? men : may)}</b>${men != null && may != null ? `<small>mayoreo ${dinero(may)}</small>` : men == null ? '<small>mayoreo</small>' : ''}`);
+
+  function origenZorro(x, q) {
+    const r = x.ref;
+    if (!r) return '';
+    if (r.tipo === 'tienda') return `<small>${esc(r.siglas)}${r.fecha !== q.fecha ? ', ' + diaMes(r.fecha) : ''}</small>`;
+    if (r.tipo === 'comun') return `<small>${r.de === 1 ? `solo lo capturó ${esc(r.siglas)}` : r.n > 1 ? `el más común: ${r.n} de ${r.de} tiendas` : `precio de en medio entre ${r.de} tiendas`}</small>`;
+    return `<small>${esc(r.siglas)}, ${diaMes(r.fecha)} (captura anterior)</small>`;
+  }
+
+  function filaCompetencia(x, q) {
+    const escrito = x.producto && x.g && !mayus(x.g.producto).includes(mayus(x.producto)) ? `<span>escrito: «${esc(x.producto)}»</span>` : '';
+    const prod = `<td class="c-prod"><b>${esc(x.g ? x.g.producto : x.producto || x.codigo)}</b>${x.g && /^\d+$/.test(x.codigo) ? `<span>${esc(x.codigo)}</span>` : ''}${escrito}${x.nota ? `<span class="vs-nota">${esc(x.nota)}</span>` : ''}</td>`;
+    const otra = `<td class="vs-p" data-r="${esc(q.cadena)}">${dosPrecios(x.men, x.may)}</td>`;
+    if (!x.veredicto) {
+      return `<tr class="vs-sin">${prod}${otra}<td class="vs-p" data-r="Zorro">${x.ref ? dosPrecios(x.ref.men, x.ref.may) + origenZorro(x, q) : '—'}</td>
+        <td class="vs-d" data-r="Diferencia">—</td><td class="vs-v"><span class="chip nada">${x.ref ? 'No se puede comparar' : 'Sin precio de Zorro'}</span></td></tr>`;
+    }
+    const base = x.cMen || x.cMay, cls = x.veredicto === 'negativo' ? 't-arriba' : x.veredicto === 'positivo' ? 't-bien' : '';
+    const dif = x.veredicto === 'igual' ? '<b>Igual</b>'
+      : `<b class="${cls}">${conSigno(base.dif)}</b><small>${desv(base.pct)}${x.cMen ? '' : ' en mayoreo'}</small>`;
+    const difMay = x.cMen && x.cMay ? `<small>mayoreo ${conSigno(x.cMay.dif)}</small>` : '';
+    return `<tr>${prod}${otra}<td class="vs-p" data-r="Zorro">${dosPrecios(x.ref.men, x.ref.may)}${origenZorro(x, q)}</td>
+      <td class="vs-d" data-r="Diferencia">${dif}${difMay}</td><td class="vs-v"><span class="chip ${VEREDICTO[x.veredicto][0]}">${VEREDICTO[x.veredicto][1]}</span></td></tr>`;
+  }
+
+  function chequeoCompetencia(q) {
+    const titulo = `${esc(q.cadena)}${q.sucursal ? ' ' + esc(q.sucursal) : ''}`;
+    const hay = q.comparadas.length + q.sinZorro.length;
+    const contra = !hay ? '' : q.siglas ? ` Se compara con Zorro ${tiendaCorta(q.t)} (${esc(q.siglas)}), con los precios que mandó ese día.`
+      : ' Se compara con el precio más común de Zorro en la semana, entre las tiendas que lo capturaron.';
+    const cuenta = q.comparados ? `${plural(q.comparados, 'precio comparado', 'precios comparados')}: ${plural(q.positivos, 'positivo', 'positivos')}, ${plural(q.negativos, 'negativo', 'negativos')} y ${q.iguales} con el mismo precio.`
+      : hay ? 'Ningún producto se pudo comparar.' : `${plural(q.sinGuia.length, 'precio anotado', 'precios anotados')}; ninguno es de un producto que esté en la guía de Zorro.`;
+    const filas = [...q.comparadas, ...q.sinZorro].map(x => filaCompetencia(x, q)).join('');
+    const otros = q.sinGuia.length ? `<div class="vs-otros"><h3>Sin producto igual en la guía de Zorro (${q.sinGuia.length})</h3>
+        <p class="nota">Precios de ${esc(q.cadena)} que quedan anotados como los escribieron: son marcas o productos que Zorro no tiene con ese nombre.</p>
+        <ul>${q.sinGuia.map(x => `<li><span>${esc(x.producto)}</span><span>${dinero(x.men != null ? x.men : x.may)}${x.men != null && x.may != null ? ` · mayoreo ${dinero(x.may)}` : ''}</span></li>`).join('')}</ul></div>` : '';
+    return `<section class="panel vs"><h2>${titulo}${q.sucursal ? '' : ' <small>(sucursal sin anotar)</small>'}</h2>
+      <p class="nota">Chequeo del ${fecha(q.fecha, fLarga)}.${contra} ${cuenta}</p>
+      ${q.nota ? `<p class="vs-aviso"><b>Por confirmar.</b> ${esc(q.nota)}</p>` : ''}
+      ${filas ? `<div class="tabla-caja"><table>
+        <thead><tr><th>Producto</th><th class="n">${esc(q.cadena)}</th><th class="n">Zorro</th><th class="n">Diferencia de Zorro</th><th>Para Zorro</th></tr></thead>
+        <tbody>${filas}</tbody></table></div>` : ''}
+      ${otros}</section>`;
+  }
+
+  function vCompetencia() {
+    const B = estado.B, C = estado.S.competencia, f = estado.f;
+    const cadenas = [...CADENAS_FIJAS, ...[...new Set(B.competencia.map(c => c.cadena))].filter(c => !CADENAS_FIJAS.includes(c)).sort((a, b) => a.localeCompare(b, 'es'))];
+    if (!cadenas.includes(f.cadena)) f.cadena = cadenas.find(c => C.porCadena.has(c)) || cadenas[0];
+    const X = C.porCadena.get(f.cadena), cad = esc(f.cadena);
+    const barra = `<div class="fr-barra no-imp"><b>Cadena</b>
+      <div class="controles">${segmentos('cadena', cadenas.map(c => [c, esc(c)]), f.cadena)}
+      ${X ? '<button type="button" class="fr-imprimir" data-accion="imprimir">Imprimir o guardar en PDF</button>' : ''}</div></div>`;
+    if (!X) {
+      const otras = B.semanas.filter(l => B.competencia.some(c => c.cadena === f.cadena && Calculo.lunesDe(c.fecha) === l));
+      const sub = otras.length ? `Sí hay en ${enLista(otras.map(l => `<a href="#competencia/${l}">la semana ${numSemana(l)} (${rangoSemana(l)})</a>`))}.`
+        : 'Todavía no se ha cargado ningún chequeo de esta cadena. Los promotores lo mandan por WhatsApp como «Precios Scorpion Xochimilco» y debajo un producto por renglón con su precio.';
+      return contexto() + barra + lema(`Esta semana no hay chequeo de precios en ${cad}.`, sub);
+    }
+    const titulo = !X.comparados ? `${cad}: ${plural(X.nSinGuia + X.nSinZorro, 'precio capturado', 'precios capturados')}, ninguno con producto igual en la guía de Zorro.`
+      : X.negativos ? `Zorro vende más caro que ${cad} en ${X.negativos} de ${plural(X.comparados, 'precio comparado', 'precios comparados')}.`
+        : `Zorro no vende más caro que ${cad} en ninguno de los ${plural(X.comparados, 'precio comparado', 'precios comparados')}.`;
+    const sub = `${plural(X.chequeos.length, 'chequeo', 'chequeos')} de ${cad} en la semana. <b>Positivo</b> es a favor de Zorro: vende más barato que ${cad}. <b>Negativo</b> es en contra: Zorro vende más caro. La diferencia es el precio de Zorro menos el de ${cad}; se compara el menudeo y, cuando no lo hay de los dos lados, el mayoreo.`;
+    return contexto() + barra + lema(titulo, sub) + cifras([
+      [X.comparados, 'Precios comparados', 'fuerte'],
+      [X.positivos, 'Positivos: Zorro más barato', 'bien'],
+      [X.negativos, 'Negativos: Zorro más caro', 'arriba'],
+      [X.iguales, 'Con el mismo precio'],
+      [X.nSinGuia + X.nSinZorro, 'Sin comparación'],
+    ]) + X.chequeos.map(chequeoCompetencia).join('');
+  }
+
   // ------------------------------------------------------------ Base de datos
   const si = v => (v ? 'Sí' : '');
   const TABLAS = {
     precios: { titulo: 'Capturas de precios', dinero: [5, 6], cols: ['Fecha', 'Hora', 'Siglas', 'Promotor', 'Código', 'Menudeo', 'Mayoreo', 'Texto original', 'Nota de la carga'], filas: db => db.precios },
     visitas: { titulo: 'Capturas de visitas', cols: ['Fecha', 'Siglas', 'Promotor', 'Entrada', 'Salida', 'Fotos antes', 'Fotos después', 'Precios capturados', 'Precios OK', 'Agotados', 'Sin etiqueta', 'Nota'], filas: db => db.visitas.map(r => r.map((v, i) => (i === 8 ? si(v) : v))) },
     faltantes: { titulo: 'Capturas de faltantes y reportes', cols: ['Fecha', 'Hora', 'Siglas', 'Promotor', 'Tipo', 'Código', 'Texto original', 'Análisis', 'Categoría del reporte'], filas: db => db.faltantes },
+    competencia: { titulo: 'Capturas de competencia', dinero: [8, 9], cols: ['Fecha', 'Hora', 'Cadena', 'Sucursal', 'Tienda de Zorro', 'Promotor', 'Código', 'Producto como lo escribieron', 'Menudeo', 'Mayoreo', 'Renglón original', 'Nota'], filas: db => db.competencia || [] },
     guia: { titulo: 'Guía de precios', dinero: [5, 6], cols: ['Código', 'Razón social', 'Familia', 'Producto', 'Unidad', 'Mínimo', 'Máximo', 'Nota'], filas: db => db.guia },
     rutero: { titulo: 'Rutero', cols: ['Siglas', 'Tienda', 'Equipo', 'Promotor', 'Días de visita'], filas: db => db.rutero },
   };
@@ -941,7 +1025,7 @@
   }
 
   // ------------------------------------------------------------ pintar y eventos
-  const PINTAR = { precios: vPrecios, productos: vProductos, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, presentacion: () => Presentacion.html({ db: estado.db, B: estado.B }),
+  const PINTAR = { precios: vPrecios, productos: vProductos, competencia: vCompetencia, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, presentacion: () => Presentacion.html({ db: estado.db, B: estado.B }),
     mapa: () => Mapa.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza ubicaciones de tiendas desde la pagina'), conectado: () => !!GH.leer(), conectar: abrirConectar, dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES }),
     calidad: () => Calidad.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza comparativas de calidad-precio desde la pagina'), subirFoto,
       conectado: () => !!GH.leer(), dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES, aviso: avisoLlaves, quitarLocal: cambiarSoloAqui }),
@@ -958,7 +1042,7 @@
     $('#nav').innerHTML = VISTAS.map(([id, t]) => `<a href="#${id}/${estado.lunes}" ${estado.vista === id ? 'aria-current="page"' : ''}>${t}</a>`).join('');
     const i = B.semanas.indexOf(estado.lunes);
     $('#semana').innerHTML = `<button type="button" data-accion="semana" data-paso="1" ${i >= B.semanas.length - 1 ? 'disabled' : ''} aria-label="Semana anterior">‹</button>
-      <select id="sel-semana" aria-label="Semana que se muestra">${B.semanas.map(l => `<option value="${l}" ${l === estado.lunes ? 'selected' : ''}>${rangoSemana(l)}</option>`).join('')}</select>
+      <select id="sel-semana" aria-label="Semana que se muestra">${B.semanas.map(l => `<option value="${l}" ${l === estado.lunes ? 'selected' : ''}>Semana ${numSemana(l)} · ${rangoSemana(l)}</option>`).join('')}</select>
       <button type="button" data-accion="semana" data-paso="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Semana siguiente">›</button>`;
     $('#semana').hidden = ['base', 'rutero', 'presentacion', 'mapa', 'calidad', 'llaves'].includes(estado.vista);
     $('#vista').innerHTML = PINTAR[estado.vista]();

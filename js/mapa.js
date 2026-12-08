@@ -20,6 +20,7 @@ const Mapa = (() => {
     const m = d => F({ month: 'short' }).format(d).replace(/\./g, '');
     return `${a.getUTCMonth() === b.getUTCMonth() ? a.getUTCDate() : a.getUTCDate() + ' ' + m(a)} al ${b.getUTCDate()} ${m(b)} ${b.getUTCFullYear()}`;
   }
+  const numSemana = f => 'Semana ' + Calculo.semanaDelAnio(f).n;   // la semana del año de esa fecha
 
   // colores: verde dentro de margen, rojos arriba, azules abajo, ámbar y naranja para la vista general
   const C = {
@@ -112,7 +113,7 @@ const Mapa = (() => {
       <div class="segmentos" role="group" ${est.producto ? '' : 'hidden'}>
         <button type="button" data-mp="tipo" data-valor="men" aria-pressed="${est.tipo === 'men'}">Menudeo</button>
         <button type="button" data-mp="tipo" data-valor="may" aria-pressed="${est.tipo === 'may'}">Mayoreo</button></div>
-      <label>Semana<select data-mp="semana"><option value="">Último precio de cada tienda</option>${B.semanas.map(l => `<option value="${l}" ${est.semana === l ? 'selected' : ''}>${semanaTxt(l)}</option>`).join('')}</select></label>
+      <label>Semana<select data-mp="semana"><option value="">Último precio de cada tienda</option>${B.semanas.map(l => `<option value="${l}" ${est.semana === l ? 'selected' : ''}>${numSemana(l)} · ${semanaTxt(l)}</option>`).join('')}</select></label>
       <label>Buscar tienda<input type="search" data-mp="buscar" list="mp-tiendas" placeholder="Código o nombre" autocomplete="off"></label>
       <datalist id="mp-tiendas">${todas.map(t => `<option value="${esc(t.siglas)}">${esc(t.nombre)}</option>`).join('')}</datalist>
       <span class="rt-esp"></span>
@@ -168,13 +169,13 @@ const Mapa = (() => {
       porSem.delete(Calculo.lunesDe(x.p.fecha));
       const antes = [...porSem.entries()].sort((a, b) => b[0].localeCompare(a[0]));
       const hist = antes.length ? `<details class="mp-hist"><summary>${plural(antes.length, 'semana anterior', 'semanas anteriores')}</summary><ul>${antes.map(([l, q]) =>
-        `<li>Semana del ${semanaTxt(l)}: ${dinero(q.men) || '—'}${q.may != null ? ' y ' + dinero(q.may) + ' de mayoreo' : ''}</li>`).join('')}</ul></details>` : '';
+        `<li>${numSemana(l)} (${semanaTxt(l)}):${dinero(q.men) || '—'}${q.may != null ? ' y ' + dinero(q.may) + ' de mayoreo' : ''}</li>`).join('')}</ul></details>` : '';
       const margen = x.g && (x.g.min != null || x.g.max != null) ? `Margen ${x.g.min != null ? dinero(x.g.min) : '—'} a ${x.g.max != null ? dinero(x.g.max) : '—'}` : '';
       return `<tr class="${x.cod === est.producto ? 'mp-marcado' : ''}">
         <td class="c-prod"><b>${esc(x.g ? x.g.producto : x.cod)}</b><span>${x.g ? esc(x.cod) : 'No está en la guía'}</span>${margen ? `<span class="mp-margen">${margen}</span>` : ''}${hist}</td>
         <td class="n">${precio(x.p.men, x.g)}</td><td class="n">${precio(x.p.may, x.g)}</td>
         <td><span class="chip ${ESTADOS[x.e.estado][0]}">${ESTADOS[x.e.estado][2]}</span>${x.e.dev != null ? `<small class="mp-dev">${desv(x.e.dev)}</small>` : ''}</td>
-        <td class="mp-sem">${semanaTxt(x.p.fecha).replace(/ \d{4}$/, '')}<small>${fecha(x.p.fecha, { weekday: 'short', day: 'numeric', month: 'short' })}</small></td></tr>`;
+        <td class="mp-sem">${numSemana(x.p.fecha)}<small>${fecha(x.p.fecha, { weekday: 'short', day: 'numeric', month: 'short' })}</small></td></tr>`;
     }).join('');
     return cab + lugar + `<p class="mp-resumen"><b>${filas.length}</b> ${filas.length === 1 ? 'producto con precio' : 'productos con precio'}, <b>${fuera}</b> fuera de margen. Última captura: ${fecha(ultima, { weekday: 'long', day: 'numeric', month: 'long' })}.</p>
       <table class="mp-tabla">

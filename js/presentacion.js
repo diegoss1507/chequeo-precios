@@ -22,7 +22,10 @@ const Presentacion = (() => {
   const TIPOS = [['antes', 'Antes'], ['despues', 'Después'], ['exhibicion', 'Exhibición adicional'], ['precio', 'Etiqueta de precio'], ['otra', 'Otra evidencia']];
   const ROTULO = Object.fromEntries(TIPOS);
 
-  function periodoTexto(a, b) {
+  // Un periodo de lunes a domingo es una semana del año y se nombra con su número, se exporten los chats cada cuando sea.
+  const esSemana = (a, b) => Calculo.diaSemana(a) === 0 && b === Calculo.sumar(a, 6);
+  const periodoTexto = (a, b) => (esSemana(a, b) ? `Semana ${Calculo.semanaDelAnio(a).n} · ${fechasTexto(a, b).replace(/^D/, 'd')}` : fechasTexto(a, b));
+  function fechasTexto(a, b) {
     const A = Calculo.aFecha(a), Bf = Calculo.aFecha(b);
     if (a === b) return `${fecha(a, { day: 'numeric', month: 'long', year: 'numeric' })}`;
     if (A.getUTCFullYear() !== Bf.getUTCFullYear()) return `Del ${fecha(a, { day: 'numeric', month: 'long', year: 'numeric' })} al ${fecha(b, { day: 'numeric', month: 'long', year: 'numeric' })}`;
@@ -79,8 +82,11 @@ const Presentacion = (() => {
     const B = ctx.B;
     const fechas = [...B.precios, ...B.visitas, ...B.faltantes].map(x => x.fecha).sort();
     const min = fechas[0] || Calculo.hoy(), max = fechas[fechas.length - 1] || Calculo.hoy();
-    if (!cfg.desde || !/^\d{4}-\d\d-\d\d$/.test(cfg.desde)) cfg.desde = min;
-    if (!cfg.hasta || !/^\d{4}-\d\d-\d\d$/.test(cfg.hasta)) cfg.hasta = max;
+    // sin fechas elegidas se abre en la semana del año más reciente, de lunes a domingo
+    const ok = s => s && /^\d{4}-\d\d-\d\d$/.test(s);
+    if (!ok(cfg.desde) && !ok(cfg.hasta)) { cfg.desde = Calculo.lunesDe(max); cfg.hasta = Calculo.sumar(cfg.desde, 6); }
+    if (!ok(cfg.desde)) cfg.desde = min;
+    if (!ok(cfg.hasta)) cfg.hasta = max;
     if (cfg.hasta < cfg.desde) cfg.hasta = cfg.desde;
     return { min, max };
   }
@@ -161,10 +167,15 @@ const Presentacion = (() => {
       </div>` });
 
     // 3. Trabajo en tienda
-    const maxDia = Math.max(...T.porDia.map(d => d.visitas), 1);
+    // Hasta seis días caben holgados; de siete a diez van apretados, y con más se suman por semana del año.
+    const porSemana = T.porDia.length > 10;
+    const renglones = !porSemana ? T.porDia.map(d => ({ nom: frase(fecha(d.fecha, { weekday: 'long', day: 'numeric', month: 'long' })), visitas: d.visitas, pie: plural(d.tiendas, 'tienda', 'tiendas') }))
+      : [...T.porDia.reduce((m, d) => { const l = Calculo.lunesDe(d.fecha), s = m.get(l) || { lunes: l, visitas: 0, dias: 0 }; s.visitas += d.visitas; s.dias++; return m.set(l, s); }, new Map()).values()]
+        .map(s => ({ nom: `Semana ${Calculo.semanaDelAnio(s.lunes).n} · ${fechasTexto(s.lunes, Calculo.sumar(s.lunes, 6)).replace(/^Del /, '').replace(/ de \d{4}$/, '')}`, visitas: s.visitas, pie: plural(s.dias, 'día', 'días') }));
+    const maxDia = Math.max(...renglones.map(d => d.visitas), 1);
     L.push({ html: cab('Trabajo de acomodo en tienda') + cifras([[T.tiendas.length, 'tiendas atendidas'], [T.visitas, 'visitas realizadas'], [T.conEvidencia, 'visitas con foto de antes y después'], [T.fotos, 'fotos de anaquel recibidas'], [T.minutos == null ? '—' : duracion(T.minutos), 'promedio en tienda']]) +
       `<div class="l-dos">
-        <div><h3>Visitas por día</h3><ul class="l-filas">${T.porDia.map(d => `<li><span class="lf-nom">${frase(fecha(d.fecha, { weekday: 'long', day: 'numeric', month: 'long' }))}</span>${barra(d.visitas, maxDia, 'tinta')}<b>${d.visitas}</b><small>${plural(d.tiendas, 'tienda', 'tiendas')}</small></li>`).join('') || '<li>Sin visitas en el periodo.</li>'}</ul>
+        <div><h3>${porSemana ? 'Visitas por semana' : 'Visitas por día'}</h3><ul class="l-filas${renglones.length > 6 ? ' densa' : ''}">${renglones.map(d => `<li><span class="lf-nom">${d.nom}</span>${barra(d.visitas, maxDia, 'tinta')}<b>${d.visitas}</b><small>${d.pie}</small></li>`).join('') || '<li>Sin visitas en el periodo.</li>'}</ul>
           <p class="l-nota">En cada visita el promotor acomoda y llena el anaquel, y lo documenta por WhatsApp: entrada, foto de antes, foto de después, precios, faltantes y salida.</p></div>
         <div><h3>Tiendas atendidas</h3><p class="l-chips">${T.tiendas.slice(0, 44).map(x => `<span>${sig(x.t.siglas)} ${esc(x.t.nombre || '')}</span>`).join('')}${T.tiendas.length > 44 ? `<span>y ${T.tiendas.length - 44} más</span>` : ''}</p></div>
       </div>` });
@@ -306,10 +317,11 @@ const Presentacion = (() => {
     const g = analisisGuardado();
     mensajeMostrado();
     return `<header class="lema no-imp"><h1>Presentación para el cliente</h1>
-        <p>Elige las fechas que se reportan. Las láminas se arman solas con las capturas; las fotos y los textos subrayados se pueden cambiar aquí antes de presentar.</p></header>
+        <p>Elige la semana del año que se reporta, o las fechas que quieras. Las láminas se arman solas con las capturas; las fotos y los textos subrayados se pueden cambiar aquí antes de presentar.</p></header>
       <div class="pr-barra no-imp">
         <label>Del<input type="date" data-pr="desde" value="${cfg.desde}"></label>
         <label>al<input type="date" data-pr="hasta" value="${cfg.hasta}"></label>
+        <div class="segmentos" role="group" aria-label="Semana del año">${ctx.B.semanas.slice(0, 6).reverse().map(l => `<button type="button" data-pr="semana" data-min="${l}" data-max="${Calculo.sumar(l, 6)}" aria-pressed="${cfg.desde === l && esSemana(cfg.desde, cfg.hasta)}">Semana ${Calculo.semanaDelAnio(l).n}</button>`).join('')}</div>
         <button type="button" class="enlace" data-pr="todo" data-min="${min}" data-max="${max}">Todo lo cargado</button>
         <span class="rt-esp"></span>
         <button type="button" class="b-claro" data-pr="restablecer">Restablecer textos</button>
@@ -426,6 +438,7 @@ const Presentacion = (() => {
     switch (el.dataset.pr) {
       case 'presentar': presentar(); break;
       case 'imprimir': window.print(); break;
+      case 'semana':
       case 'todo': cfg.desde = el.dataset.min; cfg.hasta = el.dataset.max; escribir('chequeo.presentacion', cfg); repintar(); break;
       case 'restablecer': for (const k of Object.keys(textos)) if (k.startsWith(clavePer() + '|')) delete textos[k]; escribir('chequeo.presentacion.textos', textos); pendiente = 'Textos restablecidos.'; repintar(); break;
       case 'f-borrar': Fotos.borrar(Number(el.dataset.id)).then(cargarFotos).then(repintar); break;

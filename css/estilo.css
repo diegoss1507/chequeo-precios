@@ -382,6 +382,41 @@ tr.abierta > td { border-bottom-color: transparent; }
   .fr-medida, .fr-medida i { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
+/* ---------------------------------------------------------------- competencias */
+.contexto b { font-weight: 650; color: var(--tinta); }
+.cifras .bien dd, .t-bien { color: var(--bien); }
+.vs h2 small { font-weight: 400; font-size: .82rem; color: var(--tinta-2); }
+.vs td { vertical-align: top; }
+.vs-p, .vs-d { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vs-p b { display: block; font-weight: 650; }
+.vs-p small, .vs-d small { display: block; font-size: .78rem; color: var(--tinta-2); }
+.vs-d b { display: block; font-stretch: var(--angosta); font-weight: 800; font-size: 1.25rem; line-height: 1.1; }
+.vs-nota { display: block; margin-top: 2px; }
+.vs-sin td { color: var(--tinta-2); }
+.vs-aviso { margin: 0 0 12px; padding: 8px 12px; max-width: 95ch; border-left: 4px solid var(--etiqueta); background: var(--etiqueta-f); font-size: .9rem; }
+.vs-otros { margin-top: 22px; }
+.vs-otros h3 { font-size: .98rem; font-weight: 700; }
+.vs-otros .nota { margin-bottom: 4px; }
+.vs-otros ul { margin: 0; padding: 0; list-style: none; columns: 2 340px; column-gap: 36px; }
+.vs-otros li { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; border-bottom: 1px solid var(--linea-2); break-inside: avoid; font-size: .9rem; }
+.vs-otros li span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--tinta-2); }
+/* en pantalla angosta cada producto es una tarjeta: nombre y veredicto arriba, los tres precios abajo */
+@media screen and (max-width: 860px) {
+  .vs .tabla-caja { overflow: visible; }
+  .vs thead { display: none; }
+  .vs table, .vs tbody { display: block; }
+  .vs tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; padding: 13px 0; border-bottom: 1px solid var(--linea-2); }
+  .vs tbody td { display: block; padding: 0; border: 0; min-width: 0; text-align: left; white-space: normal; }
+  .vs td.c-prod { grid-column: 1 / 3; }
+  .vs td.vs-v { grid-column: 3; grid-row: 1; text-align: right; }
+  .vs td[data-r]::before { content: attr(data-r); display: block; font-size: .74rem; color: var(--tinta-2); }
+}
+@media print {
+  .vs .tabla-caja { overflow: visible; }
+  .vs tr, .vs-otros li { break-inside: avoid; }
+  .vs-aviso { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
 /* ---------------------------------------------------------------- base de datos */
 .pasos { margin: 0; padding: 0; list-style: none; counter-reset: paso; }
 .pasos li { counter-increment: paso; position: relative; padding: 10px 0 10px 44px; border-top: 1px solid var(--linea-2); max-width: 75ch; }
@@ -559,6 +594,9 @@ tr.mp-marcado > td { background: var(--etiqueta-f); }
 .lamina [data-edita] { outline: none; border-radius: .3cqw; }
 .l-filas, .l-lista, .l-reportes, .l-leyenda { list-style: none; margin: 0; padding: 0; }
 .l-filas li { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto auto; gap: 1cqw; align-items: center; padding: .6cqw 0; border-bottom: .08cqw solid var(--linea-2); font-size: 1.28cqw; }
+.l-filas.densa li { padding: .1cqw 0; font-size: 1.1cqw; }
+.l-filas.densa b { font-size: 1.3cqw; }
+.l-filas.densa small { font-size: .95cqw; }
 .lf-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .l-filas b { min-width: 2.4cqw; text-align: right; font-stretch: var(--angosta); font-weight: 800; font-size: 1.7cqw; }
 .l-filas small { min-width: 5.4cqw; font-size: 1.02cqw; color: var(--tinta-2); }
