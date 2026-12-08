@@ -140,7 +140,8 @@ haya en la base, como Tiendas 3B, aparecen solas) y sigue la semana elegida arri
   aparte, sin comparar. No adivinar equivalencias: preguntarle al usuario.
 - En cada carga, revisar en el ensayo: chequeos sin sucursal o sin tienda de Zorro (se completan en la lista
   `competencia` del JSON de ajustes, que también deja poner una nota «por confirmar» que la pestaña muestra en
-  amarillo), nombres nuevos sin código y códigos corregidos.
+  amarillo), nombres nuevos sin código y códigos corregidos. Cuando el usuario aclara la duda, `quitaNota` en ese
+  mismo JSON retira la nota (guion con `-SoloAnalisis`, primero en ensayo) y se corrigen los resúmenes que la mencionan.
 
 ## El registro de llaves
 
