@@ -83,9 +83,12 @@ tienda se ve el último precio de cada producto y la semana en que se capturó, 
   (`privado/directorio-tiendas-20261214.xlsx`, volcado en el `.tsv` de junto). Con `privado/directorio-20261214.ps1`
   (`-Ensayo` primero) se agregaron al rutero, sin promotor ni equipo, las tiendas del directorio que no estaban, y
   quedaron en el mapa con las coordenadas del directorio (0 = confirmada) o por localidad (1) cuando el directorio no
-  las trae. Pidió solo «agregar las que falten»: las tiendas que ya estaban no se movieron. Las coordenadas del
-  directorio no están comprobadas contra la dirección y alguna viene mal tecleada; revisarlas antes de usarlas para
-  mover una tienda. Para leer un Excel sin Excel: es un ZIP con XML (`xl/sharedStrings.xml`, `xl/worksheets/`).
+  las trae. Después pidió mover también las que ya estaban (`-Mover`): pasaron a las coordenadas del directorio las
+  que seguían como aproximadas. No se movieron las de `noMover` del JSON de junto (coordenadas del directorio que no
+  cuadran con su dirección) ni las que el directorio trae sin coordenadas; `-Mover` tampoco toca una tienda que ya
+  no esté como aproximada (corregida a mano en la página). Las coordenadas del directorio no están comprobadas
+  contra la dirección: si llega un directorio nuevo, comparar cada una con la localidad antes de mover una tienda.
+  Para leer un Excel sin Excel: es un ZIP con XML (`xl/sharedStrings.xml`, `xl/worksheets/`).
 - OpenStreetMap niega las teselas (devuelve una imagen de «acceso bloqueado») cuando la petición no lleva
   `Referer`. No poner en la página `<meta name="referrer" content="no-referrer">` ni nada parecido: el 2-dic-2026
   eso dejó el mapa bloqueado. Al tocar la página, mirar el mapa en una captura, no solo contar teselas cargadas.
