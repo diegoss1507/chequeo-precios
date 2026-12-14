@@ -79,6 +79,13 @@ tienda se ve el último precio de cada producto y la semana en que se capturó, 
   corrige en la página («Corregir ubicación»: clic en el mapa o pegar coordenadas) y se guardan igual que el
   rutero. Una tienda nueva del rutero no aparece en el mapa hasta que tenga ubicación.
 - Si se agrega una tienda, darle una ubicación aproximada con `abrir` / `guardar` y dejar el 1 al final.
+- **Directorio de tiendas** (14-dic-2026): el usuario entregó el directorio en Excel con dirección y coordenadas
+  (`privado/directorio-tiendas-20261214.xlsx`, volcado en el `.tsv` de junto). Con `privado/directorio-20261214.ps1`
+  (`-Ensayo` primero) se agregaron al rutero, sin promotor ni equipo, las tiendas del directorio que no estaban, y
+  quedaron en el mapa con las coordenadas del directorio (0 = confirmada) o por localidad (1) cuando el directorio no
+  las trae. Pidió solo «agregar las que falten»: las tiendas que ya estaban no se movieron. Las coordenadas del
+  directorio no están comprobadas contra la dirección y alguna viene mal tecleada; revisarlas antes de usarlas para
+  mover una tienda. Para leer un Excel sin Excel: es un ZIP con XML (`xl/sharedStrings.xml`, `xl/worksheets/`).
 - OpenStreetMap niega las teselas (devuelve una imagen de «acceso bloqueado») cuando la petición no lleva
   `Referer`. No poner en la página `<meta name="referrer" content="no-referrer">` ni nada parecido: el 2-dic-2026
   eso dejó el mapa bloqueado. Al tocar la página, mirar el mapa en una captura, no solo contar teselas cargadas.
