@@ -139,9 +139,18 @@ haya en la base, como Tiendas 3B, aparecen solas) y sigue la semana elegida arri
   tiene producto igual en la guía (marcas empaquetadas de otra cadena) se guarda sin código y la pestaña lo lista
   aparte, sin comparar. No adivinar equivalencias: preguntarle al usuario.
 - En cada carga, revisar en el ensayo: chequeos sin sucursal o sin tienda de Zorro (se completan en la lista
-  `competencia` del JSON de ajustes, que también deja poner una nota «por confirmar» que la pestaña muestra en
-  amarillo), nombres nuevos sin código y códigos corregidos. Cuando el usuario aclara la duda, `quitaNota` en ese
-  mismo JSON retira la nota (guion con `-SoloAnalisis`, primero en ensayo) y se corrigen los resúmenes que la mencionan.
+  `competencia` del JSON de ajustes con `sucursal` y `siglas`; también deja poner una nota «por confirmar» que la
+  pestaña muestra en amarillo), nombres nuevos sin código y códigos corregidos. Cuando el usuario aclara la duda,
+  `quitaNota` en ese mismo JSON retira la nota (guion con `-SoloAnalisis`, primero en ensayo) y se corrigen los
+  resúmenes que la mencionan. Un renglón mal leído se arregla con `competenciaCambia` (quitar, o cambiar producto,
+  precios y código).
+- Otras formas que la carga entiende desde el 14-dic-2026: «Precios ZSV vs xalapeño» con las siglas a media frase y
+  cada renglón como `código precioZorro xalapeño precioXalapeño` (el precio de la cadena va a `competencia` y el de
+  Zorro a `precios`, con su nota); un aviso sin lista («Chequeo de precio neto valle de Chalco») seguido, hasta 15
+  minutos después, de un mensaje «Precios chequeo de precios» con la lista; un empaquetado de marca («SOS arroz tp
+  Sinaloa rojo 1kg») ya no se toma por el arroz Sinaloa a granel. Tiendas Neto quedó en `$Cadenas`.
+- Si alguien vuelve a mandar al día siguiente una comparación idéntica, no es un chequeo nuevo: se deja fuera con la
+  corrección `omitir` (ver `config.correcciones`).
 
 ## El registro de llaves
 
@@ -210,7 +219,12 @@ Estructura (cada tabla es una lista de renglones, en este orden de columnas):
   promotor mandó ese día (entre esas horas, si se ponen) y junta las dos visitas;
   `{ "fecha", "promotor", "siglas", "entrada", "salida", "nota" }` fija el horario de una visita;
   `{ "fecha", "promotor", "siglas", "codigo", "decia", "menudeo", "mayoreo", "nota" }` corrige un precio mal tecleado
-  (`decia` es el número como vino en el mensaje).
+  (`decia` es el número como vino en el mensaje; `codigoBien` cambia además el código, para un código pegado al precio).
+  La de horario también fija la cuenta de fotos con `antes` y `despues` (fotos rotuladas con las siglas de otra tienda).
+  `{ "fecha", "promotor", "omitir": siglas, "desde", "hasta", "nota" }` deja fuera lo que ese promotor mandó de esa
+  tienda entre esas horas (precios, faltantes y la lista de otra cadena ligada a esa tienda): una lista repetida.
+- `config.codigos`: código que alguien teclea mal una y otra vez → código de la guía (`9205049` → `9205040`). Solo
+  cuando el chat lo deja claro (el mismo promotor manda el mismo producto y precio con el código bueno en otra tienda).
 - `config.productos`: nombre con que escriben un producto sin código (mayúsculas, sin acentos) → código de la guía.
   Vale para las listas de Zorro y para las de la competencia.
 - `config.marcas`: marcas rivales que se reconocen en los mensajes de CALIDAD. `config.fichasCargadas`: ids de las
@@ -277,7 +291,7 @@ Lo que la carga **no** hace y hay que revisar a ojo:
 ## Revisión de cada carga (segunda carga: 27 de noviembre al 4 de diciembre de 2026)
 
 Cada carga deja su guion en `privado/carga-AAAAMMDD.ps1`, con los ajustes a mano en `privado/carga-AAAAMMDD.json` y
-el análisis en `privado/analisis-AAAAMMDD.json` (copiar los del 8-dic-2026, que ya traen competencia y fichas). `-Ensayo` lo corre sobre una copia de la
+el análisis en `privado/analisis-AAAAMMDD.json` (copiar los del 14-dic-2026, que ya traen competencia y fichas). `-Ensayo` lo corre sobre una copia de la
 base real con la clave de prueba (`privado\prueba.js`); `-SoloAnalisis` no vuelve a cargar los chats. Orden: ensayo,
 comparar contra lo publicado, revisar en `?prueba=1`, y solo entonces la base real.
 
@@ -300,6 +314,11 @@ Qué mirar en el ensayo, además de los avisos:
   siempre; avisarle al usuario, porque una de las dos puede ser de otra tienda o de la competencia.
 - Desde la tercera carga (8-dic-2026) la exportación ya no trae el chat completo: empezó el 3 de diciembre. Los días
   anteriores siguen en la base; la carga solo agrega.
+- Cuarta carga (14-dic-2026; el guion y el JSON de ese día son la plantilla más completa): la exportación empieza
+  en el último día de la anterior, que estaba incompleto, y sus visitas ganan datos. El nombre de WhatsApp de una
+  persona puede cambiar: se da de alta en `remitentes` del JSON de ajustes. Una frase de trabajo pegada al final de
+  la lista de agotados («se acomodó en pasillo… y labor de venta») ya no entra como producto: queda como reporte.
+  El JSON también lleva `nombres` (tienda «Por confirmar» cuyo nombre aparece en el chat) y `codigos`.
 - **Si el usuario aclara una duda después de publicar**: la corrección de `config.correcciones` solo actúa sobre lo
   que la carga lee del chat, no sobre lo ya cargado. Agregarla al JSON de ajustes de esa carga y correr el guion con
   `-SoloAnalisis` (primero con `-Ensayo`): su función `Renombrar` cambia también los renglones que ya están en la
