@@ -893,6 +893,18 @@ function ProductosFaltantes($lineas, $guia, $guiaFichas, $enMensaje) {
       }
       continue
     }
+    # "920/001": un codigo de siete cifras con una diagonal en lugar de un numero. Vale si hay un solo codigo de la
+    # guia que coincida en las otras seis.
+    $dg = [regex]::Match($n, '^\W*(\d{1,5}/\d{1,5})\W*$')
+    if ($dg.Success -and $dg.Groups[1].Value.Length -eq 7) {
+      $e = $dg.Groups[1].Value
+      $pat = '^' + $e.Replace('/', '\d') + '$'
+      $igual = @($guia.Keys | Where-Object { ([string]$_) -match $pat })
+      if ($igual.Count -eq 1) {
+        [void]$res.Add(@{ codigo = [string]$igual[0]; analisis = (U 'C\u00f3digo corregido: el mensaje dice ') + $e + '.' })
+        continue
+      }
+    }
     # Una frase de trabajo pegada a la lista ("Se acomodo en pasillo, se llenaron anaqueles... y labor de venta")
     # no es un producto: va como reporte de esa tienda. El encabezado de una tabla ("Codigo | Producto"), tampoco.
     if ($n -match '(?<![A-Z])SE (?:LE )?(?:ACOMOD|LLEN|ATEND|LIMPI|REVIS|KILE|AYUD|APOY|REALIZ|DA ATENCION|DIO ATENCION|HIZO LABOR|HACE LABOR)|LABOR DE VENTA|ATENCION AL? CLIENTE') {
@@ -913,7 +925,7 @@ function ProductosFaltantes($lineas, $guia, $guiaFichas, $enMensaje) {
 }
 
 function Categoria([string]$n) {
-  if ($n -match 'PLAGA|GORGOJO|PALOMILLA|BICHO|ROEDOR|RATON' -and $n -notmatch 'SIN (PRESENCIA DE )?PLAGA|NO (EXISTA|HAY|HUBO|SE ENCONTRO|TIENE|TENGA) (PRESENCIA DE )?PLAGA|LIBRES? DE PLAGA') { return 'PLAGA' }
+  if ($n -match 'PLAGA|GORGOJO|PALOMILLA|BICHO|ROEDOR|RATON' -and $n -notmatch 'SIN (PRESENCIA DE )?PLAGA|NO (EXISTA|HAYA?|HUBO|SE ENCONTRO|SE DETECT[AO]|TIENEN?|TENGAN?|TUVIERAN?) (PRESENCIA DE )?PLAGA|LIBRES? DE PLAGA') { return 'PLAGA' }
   if ($n -match 'CADUC|VENCID') { return 'CADUCIDAD' }
   if ($n -match 'DANAD|\bROT[OA]S?\b|MALTRAT|MOJAD|CON MOHO|CON LAMA|EN MAL ESTADO') { return (U 'PRODUCTO DA\u00d1ADO') }
   if ($n -match 'COMPETENCIA|OTRA MARCA|ALAZAN|XALAPENO|SCORPION') { return 'COMPETENCIA' }
@@ -1500,6 +1512,16 @@ function Cargar([string[]]$rutas) {
           }
           [void]$e.ev.Add(@{ tipo = 'otro'; dt = $m.dt }); $e.cap = $null
           continue
+        }
+
+        # "ZCM despues" y, en el mismo pie de foto, una frase ("se exhibe el arroz, ya no se lleno el mueble..."):
+        # el paso cuenta como siempre y la frase queda como reporte de esa tienda.
+        if ($s.tipo -eq 'ANTES' -or $s.tipo -eq 'DESPUES' -or $s.tipo -eq 'AMBOS') {
+          $frase = @($lineas | Where-Object { $_ -notmatch 'https?://' -and (Limpio $_) -notmatch '^\W*UBICACION Y VERIFICACION' })
+          $txt = ($frase -join ' / ').Trim()
+          if ([regex]::Matches($txt, '\p{L}{2,}').Count -ge 5) {
+            [void]$nFal.Add(@($m.fecha, $m.hora, $s.siglas, $prom, 'REPORTE', '', (Recorte $txt 600), '', (Categoria (Limpio $txt))))
+          }
         }
 
         $v = Visita $vis $m.fecha $s.siglas $prom
