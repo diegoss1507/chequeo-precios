@@ -301,7 +301,7 @@ Lo que la carga **no** hace y hay que revisar a ojo:
 ## Revisión de cada carga (segunda carga: 27 de noviembre al 4 de diciembre de 2026)
 
 Cada carga deja su guion en `privado/carga-AAAAMMDD.ps1`, con los ajustes a mano en `privado/carga-AAAAMMDD.json` y
-el análisis en `privado/analisis-AAAAMMDD.json` (copiar los del 15-dic-2026; los del 14-dic-2026 traen ejemplos de competencia y fichas). `-Ensayo` lo corre sobre una copia de la
+el análisis en `privado/analisis-AAAAMMDD.json` (copiar los del 20-dic-2026; los del 14-dic-2026 traen ejemplos de competencia y fichas). `-Ensayo` lo corre sobre una copia de la
 base real con la clave de prueba (`privado\prueba.js`); `-SoloAnalisis` no vuelve a cargar los chats. Orden: ensayo,
 comparar contra lo publicado, revisar en `?prueba=1`, y solo entonces la base real.
 
@@ -329,12 +329,23 @@ Qué mirar en el ensayo, además de los avisos:
   persona puede cambiar: se da de alta en `remitentes` del JSON de ajustes. Una frase de trabajo pegada al final de
   la lista de agotados («se acomodó en pasillo… y labor de venta») ya no entra como producto: queda como reporte.
   El JSON también lleva `nombres` (tienda «Por confirmar» cuyo nombre aparece en el chat) y `codigos`.
-- Quinta carga (15-dic-2026; su guion y su JSON son ahora la plantilla): el JSON de ajustes trae **solo lo nuevo**; el
+- Quinta carga (15-dic-2026): el JSON de ajustes trae **solo lo nuevo**; el
   guion conserva los alias, productos y correcciones que ya están en la base. Claves nuevas del JSON: `visitasNuevas`
   (una llegada avisada solo con la foto de ubicación y el nombre de la tienda, sin la palabra «entrada»). Desde ese
   día la carga también guarda como reporte la frase escrita en el pie de foto del «antes» o del «después», y lee un
   código con diagonal («920/001») si en la guía hay uno solo que coincida. Lo que eso recuperó de semanas anteriores
   se agregó una vez con `privado/recuperados-20261215.json`; no volver a cargar los ZIP viejos para buscar más.
+- Sexta carga (20-dic-2026; su guion y su JSON son ahora la plantilla): la exportación trajo la semana completa, del
+  martes al sábado, y el resumen de la semana ya no dice «en curso». Claves nuevas del JSON, que se aplican después
+  de cargar y **no** quedan en `config.correcciones` (si un ZIP futuro volviera a traer esos días hay que aplicarlas
+  otra vez): `quitarFaltantes` (un renglón que no era reporte ni agotado), `preciosCambia` y `preciosNuevos` (un
+  código escrito con un espacio en medio, «920 1811»: su principio se leyó como el mayoreo del renglón de arriba),
+  `competenciaNueva` (la lista de una tienda que no está en `$Cadenas`; se agregó a mano con el nombre como lo
+  escribieron, y sale sola como botón en la pestaña) y `sucursalBien` dentro de `competencia`. Un «Sí hay» escrito
+  debajo de AGOTADO no es un producto: el guion lo quita. Dos códigos cruzados en una lista (cada uno con el precio
+  que todas las demás tiendas mandan para el otro) se corrigen con dos correcciones de precio con `codigoBien`.
+  Además de los avisos, buscar en el ensayo precios nuevos con el mayoreo mayor que el menudeo o muy lejos del
+  margen: así salieron los códigos partidos y los cruzados.
 - Si una carga cambia algo de una semana ya cerrada, volver a sacar los números de su resumen y corregirlo.
 - **Si el usuario aclara una duda después de publicar**: la corrección de `config.correcciones` solo actúa sobre lo
   que la carga lee del chat, no sobre lo ya cargado. Agregarla al JSON de ajustes de esa carga y correr el guion con
