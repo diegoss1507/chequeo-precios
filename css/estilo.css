@@ -485,7 +485,9 @@ button.dia[aria-pressed="true"]::after { content: "✓"; display: block; font-si
 
 /* ---------------------------------------------------------------- mapa */
 .mp-ctl { display: flex; align-items: flex-end; gap: 10px 14px; flex-wrap: wrap; margin-top: 20px; }
-.mp-ctl label { display: flex; flex-direction: column; gap: 3px; font-size: .82rem; font-weight: 650; }
+.mp-ctl label, .mp-grupo { display: flex; flex-direction: column; gap: 3px; font-size: .82rem; font-weight: 650; }
+.mp-grupo .segmentos button { font-weight: 400; }
+.mp-grupo .segmentos button[aria-pressed="true"] { font-weight: 600; }
 .mp-ctl select, .mp-ctl input { padding: 6px 8px; border: 1px solid var(--tinta-3); border-radius: 6px; background: var(--hoja); font-size: .9rem; font-weight: 400; max-width: 280px; }
 .mp-ctl input[type="search"] { min-width: 170px; }
 .mp-dos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 520px); gap: 20px; align-items: start; margin-top: 14px; }

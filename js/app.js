@@ -1026,7 +1026,7 @@
 
   // ------------------------------------------------------------ pintar y eventos
   const PINTAR = { precios: vPrecios, productos: vProductos, competencia: vCompetencia, cumplimiento: vCumplimiento, faltantes: vFaltantes, rutero: vRutero, presentacion: () => Presentacion.html({ db: estado.db, B: estado.B }),
-    mapa: () => Mapa.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza ubicaciones de tiendas desde la pagina'), conectado: () => !!GH.leer(), conectar: abrirConectar, dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES }),
+    mapa: () => Mapa.html({ db: () => estado.db, B: () => estado.B, ordenRazon: ORDEN_RAZON, razonSocial, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza ubicaciones de tiendas desde la pagina'), conectado: () => !!GH.leer(), conectar: abrirConectar, dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES }),
     calidad: () => Calidad.html({ db: () => estado.db, B: () => estado.B, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza comparativas de calidad-precio desde la pagina'), subirFoto,
       conectado: () => !!GH.leer(), dialogo: abrirDialogo, cerrarDialogo: () => dlg().close(), errores: ERRORES, aviso: avisoLlaves, quitarLocal: cambiarSoloAqui }),
     llaves: () => Llaves.html({ db: () => estado.db, hoy: Calculo.hoy, guardar: (aplicar, via) => aplicarEnBase(aplicar, via, 'Actualiza el registro de llaves desde la pagina'),

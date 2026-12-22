@@ -74,6 +74,21 @@ contra el margen de la guía (verde dentro, rojos arriba, azules abajo; si el pr
 barato a más caro); con «Todos los productos», por la parte de productos fuera de margen. Al abrir una
 tienda se ve el último precio de cada producto y la semana en que se capturó, con las semanas anteriores.
 
+- **Colores de precios o de faltantes** (22-dic-2026, a pedido del usuario): los botones «Ver colores de» cambian
+  entre «Precios» y «Faltantes», y los de «Razón social» (Todas y las de la guía) limitan las dos vistas a los
+  productos de esa razón social; la lista «Producto» trae solo los suyos.
+  - Faltantes con todos los productos: semáforo según cuántos productos tiene agotados la tienda en la semana
+    (verde fuerte = ninguno, verde claro, amarillo, naranja, rojo). Los cortes están en `CORTES` de `js/mapa.js`:
+    con una razón social 1-2, 3-5, 6-9 y 10 o más; con todas juntas 1-4, 5-9, 10-14 y 15 o más. Si el usuario pide
+    otros cortes, se cambian ahí y la leyenda se ajusta sola.
+  - Faltantes con un producto: verde = sin aviso, amarillo = se avisó pero ya no venía en la última lista de la
+    tienda, naranja = agotado, rojo = agotado dos semanas seguidas o más (la marca dice cuántas).
+  - Gris = la tienda no tuvo visita ni mandó faltantes esa semana. Los faltantes van siempre por semana: sin
+    semana elegida se usa la más reciente.
+  - La cuenta sale de `Calculo.semana(...).faltantes.porRazon` (`datosFal` en `js/mapa.js`), así que da los mismos
+    números que la pestaña «Faltantes y reportes» (comprobado ese día para las tres razones sociales y las cuatro
+    semanas). Al abrir una tienda se ven sus productos agotados, el día del último aviso, si siguen y cuántas
+    semanas seguidas llevan.
 - Las ubicaciones están en `ubicaciones` de la base: `siglas → [latitud, longitud, 1 si es aproximada]`.
   Las puso Claude **por localidad, no por dirección** (`privado/ubicaciones-20261201.json`); el usuario las
   corrige en la página («Corregir ubicación»: clic en el mapa o pegar coordenadas) y se guardan igual que el
