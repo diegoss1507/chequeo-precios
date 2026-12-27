@@ -53,7 +53,9 @@ promotores. Se presenta en la propia página o se imprime a PDF (una lámina por
   `{ "desde", "hasta", "relevante": [hasta 5 frases], "pasos": [hasta 5 frases] }`. La página usa ese texto
   cuando el periodo elegido coincide exacto; si no hay, redacta los puntos sola con los números.
   Los números de las frases deben salir de la página (periodo exacto), no de memoria: en la copia de práctica,
-  `Calculo.periodo(Calculo.preparar(db), desde, hasta)`.
+  `Calculo.periodo(Calculo.preparar(db), desde, hasta)`. Sin escribir ninguna clave: con el servidor de práctica
+  abierto en `http://localhost:8765/?prueba=1`, en la consola `db = await (await fetch('/privado/prueba.json')).json()`
+  (el JSON que deja el ensayo). Para ver las láminas sí hay que entrar, con la clave de prueba.
   Ejemplo de cómo se aplicó: `privado/analisis-20261208.json` (reglas por texto + resumen de cada periodo). Se
   escribe un resumen **por semana del año** (de lunes a domingo, con esas fechas exactas aunque la semana vaya a
   medias) para cada semana que la carga toca, y otro para todo lo cargado (del primer al último día con datos).
@@ -316,7 +318,7 @@ Lo que la carga **no** hace y hay que revisar a ojo:
 ## Revisión de cada carga (segunda carga: 27 de noviembre al 4 de diciembre de 2026)
 
 Cada carga deja su guion en `privado/carga-AAAAMMDD.ps1`, con los ajustes a mano en `privado/carga-AAAAMMDD.json` y
-el análisis en `privado/analisis-AAAAMMDD.json` (copiar los del 20-dic-2026; los del 14-dic-2026 traen ejemplos de competencia y fichas). `-Ensayo` lo corre sobre una copia de la
+el análisis en `privado/analisis-AAAAMMDD.json` (copiar los del 27-dic-2026; los del 14-dic-2026 traen ejemplos de competencia y fichas). `-Ensayo` lo corre sobre una copia de la
 base real con la clave de prueba (`privado\prueba.js`); `-SoloAnalisis` no vuelve a cargar los chats. Orden: ensayo,
 comparar contra lo publicado, revisar en `?prueba=1`, y solo entonces la base real.
 
@@ -361,6 +363,22 @@ Qué mirar en el ensayo, además de los avisos:
   que todas las demás tiendas mandan para el otro) se corrigen con dos correcciones de precio con `codigoBien`.
   Además de los avisos, buscar en el ensayo precios nuevos con el mayoreo mayor que el menudeo o muy lejos del
   margen: así salieron los códigos partidos y los cruzados.
+- Séptima carga (27-dic-2026; su guion y su JSON son ahora la plantilla): semana 52 completa, del lunes al sábado;
+  el viernes 25, Navidad, no hubo mensajes. Lo nuevo:
+  - `config.productos` vale también en las listas de agotados (un producto escrito con su nombre completo en vez
+    del código), solo cuando lleva a un código de la guía. `preciosNuevos` acepta `original`: el mensaje como vino,
+    para una lista entera que la carga no leyó (dictada, sin códigos ni siglas, entre dos mensajes de la misma tienda).
+  - Un aviso de entrada que en el chat exportado sale como «Esperando el mensaje» (no se descargó en ese teléfono)
+    se fija con la corrección de horario, a la hora de ese mensaje, y se dice en la nota.
+  - Buscar también en el ensayo: un precio con un espacio después del punto («11. 87») o sin punto en una lista de
+    Zorro (en las de la competencia sí se lee bien); el código del granel en una lista de bultos de 5 kg, o al revés
+    (`codigoBien`, cuando el precio es el del otro producto en todas las tiendas); un «arroz Sinaloa» que en realidad
+    es un bulto o un empaquetado (se le cambia el código por un nombre fuera de la guía, para que no cuente como granel).
+  - Listas de otra cadena: si trae pegada, letra por letra y con las mismas erratas, la que otro promotor mandó
+    minutos antes, se quita la copia con `competenciaCambia`; si repite al centavo la suya de semanas anteriores, se
+    deja con una nota «por confirmar». La página ya antepone «Por confirmar.» a la nota: no escribirlo al principio.
+  - Antes de escribir los resúmenes, comparar los ya publicados con `Calculo.periodo`: una corrección hecha después
+    de redactarlos puede dejar un número distinto del de la página (pasó con el de la semana 51), y se corrige.
 - Si una carga cambia algo de una semana ya cerrada, volver a sacar los números de su resumen y corregirlo.
 - **Si el usuario aclara una duda después de publicar**: la corrección de `config.correcciones` solo actúa sobre lo
   que la carga lee del chat, no sobre lo ya cargado. Agregarla al JSON de ajustes de esa carga y correr el guion con

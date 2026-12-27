@@ -917,6 +917,12 @@ function ProductosFaltantes($lineas, $guia, $guiaFichas, $enMensaje) {
       if ($p -notmatch '[A-Z]{3}') { continue }
       $c = $null
       if ($p -match 'SINALOA') { $c = 'ARROZ SINALOA' } else { $c = PorNombre $p $guiaFichas }
+      if (-not $c) {
+        # config.productos: el nombre con que escriben un producto ("ARROZ BLANCO EL MILAGRO 900GR"). En una lista de
+        # agotados solo vale si lleva a un codigo de la guia.
+        $ka = ClaveNombre (NombreSuelto $p)
+        if ($script:AliasProd -and $ka -and $script:AliasProd.ContainsKey($ka) -and $guia.ContainsKey([string]$script:AliasProd[$ka])) { $c = [string]$script:AliasProd[$ka] }
+      }
       if ($c) { [void]$res.Add(@{ codigo = $c; analisis = (U 'Sin c\u00f3digo en el mensaje: se asign\u00f3 por el nombre.') }) }
       else { [void]$res.Add(@{ codigo = ''; analisis = ((U 'Producto que no se reconoce en la gu\u00eda: ') + (NombreSuelto $p).ToLowerInvariant()) }) }
     }
